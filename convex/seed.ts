@@ -10,6 +10,7 @@ import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import { SETTINGS_DEFAULTS, upsertSettingRow } from './appSettings';
 import { FREEDOM_EDGES_ONLY_KEY, freedomEdgesOnly } from './lib/edges/freedomDelivery';
+import { BUILT_IN_TIER_TEXT } from '../src/shared/builtInTiers';
 import { DEFAULT_CLIENTS, RENAMED_DEFAULT_CLIENTS } from './lib/clientCatalog';
 import {
   BUILT_IN_MODES_VERSION,
@@ -48,8 +49,8 @@ export const seedDefaultFreeTier = internalMutation({
     if (existing) return existing._id;
     return ctx.db.insert('tiers', {
       slug: 'free',
-      name: 'Free',
-      description: 'Anonymous, captcha-gated access for users in censored regions',
+      name: BUILT_IN_TIER_TEXT.freeName,
+      description: BUILT_IN_TIER_TEXT.freeBody,
       backend: 'remnawave',
       monthlyTrafficGb: 50,
       speedLimitMbps: DEFAULT_FREE_SPEED_LIMIT_MBPS,
@@ -76,8 +77,8 @@ export const seedDefaultFreeTier = internalMutation({
  */
 const MEMBERSHIP_TIER = {
   slug: 'member',
-  name: 'FreeSocks Membership',
-  description: 'Unlimited bandwidth and devices for FreeSocks supporters',
+  name: BUILT_IN_TIER_TEXT.memberName,
+  description: BUILT_IN_TIER_TEXT.memberBody,
   backend: 'remnawave' as const,
   monthlyTrafficGb: 0,
   speedLimitMbps: 0,

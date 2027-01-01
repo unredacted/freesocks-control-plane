@@ -39,9 +39,9 @@ export const RETURN_COUNTED = ['shown', 'skipped', ...RETURN_ANSWERS] as const;
 export type ReturnCounted = (typeof RETURN_COUNTED)[number];
 
 /**
- * The page languages the card may show in. A language joins this list only once
- * a native speaker has written every `returnQuestion.*` message in it: a card
- * falling back to English would skew the totals towards people who read
+ * The page languages the card may show in. Adding a language starts
+ * counting answers given in it. It needs every `returnQuestion.*` message: a
+ * card falling back to English would skew the totals towards people who read
  * English (returnQuestion.test.ts fails a listed language with a gap).
  */
 export const RETURN_QUESTION_LOCALES = ['en'] as const;

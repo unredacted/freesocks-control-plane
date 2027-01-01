@@ -1,15 +1,11 @@
 # FreeSocks translation review — Russian (Русский)
 
 Generated from `messages/en.json` (source of truth) vs `messages/ru.json`.
-**435 of 1049 strings are missing** (the app currently shows English for
-those); the rest are first-pass machine translations that need a native speaker's
-review.
+All 1120 strings are translated. Corrections from people who speak the language are welcome.
 
 ## How to review
 
-- Fix anything that reads unnatural, wrong, or machine-translated. Earlier MT
-  passes produced real errors (e.g. "Xray" rendered as "X-ray", "proxy" as
-  "malware") — please be suspicious.
+- Fix anything that reads unnatural or wrong.
 - **Keep untranslated:** product/protocol names (FreeSocks, Unredacted, Xray,
   VLESS, Outline, HPKE, QR), app names (Hiddify, Karing, sing-box…), and
   placeholders in braces like `{count}`, `{amount}`, `{label}` (keep them
@@ -23,7 +19,7 @@ review.
   ⚠️ MISSING have no translation yet.
 
 
-## `faq` — The landing-page FAQ (questions + answers). *(2 missing)*
+## `faq` — The landing-page FAQ (questions + answers).
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
@@ -33,27 +29,27 @@ review.
 | `faq.contactPrefix` | For anything else, email | По всем остальным вопросам пишите на |
 | `faq.contactSuffix` | and include your Support ID. | и укажите свой ID для поддержки. |
 | `faq.q1.question` | What is FreeSocks? | Что такое FreeSocks? |
-| `faq.q1.answer` | A free VPN service that helps people in heavily-censored regions reach the open internet. It's operated by Unredacted, a US 501(c)(3) nonprofit. | Бесплатный прокси-сервис, помогающий людям в регионах с жесткой цензурой получить доступ к открытому интернету. Он управляется некоммерческой организацией Unredacted, зарегистрированной в США как 501(c)(3). |
+| `faq.q1.answer` | A free VPN service that helps people in heavily-censored regions reach the open internet. It's operated by Unredacted, a US 501(c)(3) nonprofit. | Бесплатный VPN-сервис, который помогает людям в странах с жёсткой цензурой выходить в открытый интернет. Им управляет Unredacted, американская некоммерческая организация 501(c)(3). |
 | `faq.q2.question` | Is it really free? | Это действительно бесплатно? |
-| `faq.q2.answer` | Yes. A free account gives you a working VPN. A paid FreeSocks membership lifts the limits and helps fund free access for others. | Да. Бесплатный аккаунт предоставляет вам работающий прокси. Платная подписка FreeSocks снимает ограничения и помогает финансировать бесплатный доступ для других пользователей. |
+| `faq.q2.answer` | Yes. A free account gives you a working VPN. A paid FreeSocks membership lifts the limits and helps fund free access for others. | Да. С бесплатным аккаунтом вы получаете работающий VPN. Платное членство FreeSocks снимает ограничения и помогает оплачивать бесплатный доступ для других. |
 | `faq.q3.question` | Do I need to give an email or password? | Нужно ли указывать адрес электронной почты или пароль? |
-| `faq.q3.answer` | No. You pass a one-time human check and we generate a 32-digit account number - that's your only credential. We never ask for an email, phone number, or name. | Нет. Вы проходите одноразовую проверку человеком, и мы генерируем 32-значный номер счета - это ваши единственные учетные данные. Мы никогда не запрашиваем адрес электронной почты, номер телефона или имя. |
-| `faq.q4.question` | What if I lose my account number? | Что если я потеряю номер своего счета? |
-| `faq.q4.answer` | It's the only way back into your account and we can't recover it (we store only a hashed version), so save it in a password manager when you create it. If you lose it, just create a new free account. | Это единственный способ восстановить доступ к вашей учетной записи, и мы не сможем ее восстановить (мы храним только хешированную версию), поэтому сохраните ее в менеджере паролей при создании. Если вы ее потеряете, просто создайте новую бесплатную учетную запись. |
+| `faq.q3.answer` | No. You pass a one-time human check and we generate a 32-digit account number - that's your only credential. We never ask for an email, phone number, or name. | Нет. Вы один раз проходите проверку, что вы человек, и мы создаём 32-значный номер аккаунта. Кроме него, для входа ничего нет. Мы никогда не спрашиваем почту, номер телефона или имя. |
+| `faq.q4.question` | What if I lose my account number? | Что если я потеряю номер аккаунта? |
+| `faq.q4.answer` | It's the only way back into your account and we can't recover it (we store only a hashed version), so save it in a password manager when you create it. If you lose it, just create a new free account. | Это единственный способ снова войти в аккаунт, и мы не сможем восстановить номер (мы храним только его хеш), поэтому сохраните его в менеджере паролей, когда создаёте аккаунт. Если вы его потеряете, просто создайте новый бесплатный аккаунт. |
 | `faq.q5.question` | How do I connect? | Как мне подключиться? |
-| `faq.q5.answer` | Create a subscription, copy its link (or scan the QR code), and add it to a compatible app. Your account page lists the recommended app for each platform (Android, iPhone, Windows, macOS / Linux). | Создайте подписку, скопируйте ссылку (или отсканируйте QR-код) и добавьте её в совместимое приложение, например, v2rayNG, Hiddify или Streisand. На странице вашей учетной записи будут перечислены рекомендуемые приложения для каждой платформы. |
+| `faq.q5.answer` | Get your key, install the app we suggest for your device, and add your key to it. Your account page shows the app and each step for Android, iPhone, Windows, macOS and Linux. | Получите ключ, установите приложение, которое мы предлагаем для вашего устройства, и добавьте в него ключ. На странице аккаунта показано приложение и каждый шаг для Android, iPhone, Windows, macOS и Linux. |
 | `faq.q6.question` | What do you log about me? | Что вы записываете обо мне? |
-| `faq.q6.answer` | As little as possible: only a hashed version of your account number - never your email, name, or IP address - and no logs of the sites you visit or the traffic you send. | Минимум информации: только хешированная версия номера вашего счета - никогда не ваш адрес электронной почты или имя - и никаких журналов посещенных вами сайтов или трафика, который вы отправляете. |
+| `faq.q6.answer` | As little as possible: only a hashed version of your account number - never your email, name, or IP address - and no logs of the sites you visit or the traffic you send. | Как можно меньше: только хеш номера вашего аккаунта. Мы никогда не записываем вашу почту, имя или IP-адрес и не ведём журналов посещённых сайтов и отправленного трафика. |
 | `faq.q7.question` | The link is blocked where I am. What can I do? | Ссылка заблокирована в моём регионе. Что я могу сделать? |
-| `faq.q7.answer` | On your account page, open "Trouble connecting?" to get a mirror link served from a different host that may not be blocked. You can also set your delivery preference to favor staying connected. | На странице вашей учетной записи откройте раздел «Проблемы с подключением?», чтобы получить зеркальную ссылку с другого хоста, которая, возможно, не заблокирована. Вы также можете настроить параметры доставки таким образом, чтобы соединение оставалось стабильным. |
-| `faq.q8.question` | Can I buy a membership for someone else? | Могу ли я приобрести абонемент для другого человека? |
-| `faq.q8.answer` | Yes - on your account page use "Buy codes to share" to purchase membership codes you can give to friends or family. Each one works on any account and doesn't affect yours. | Да - на странице вашего аккаунта используйте кнопку «Купить коды для распространения», чтобы приобрести коды членства, которые вы можете передать друзьям или родственникам. Каждый из них работает на любом аккаунте и не влияет на ваш. |
+| `faq.q7.answer` | On your account page, open "Trouble connecting?". It can move your key to another server, switch you to another way to connect, or give you a mirror link served from a different host that may not be blocked. | На странице аккаунта откройте «Проблемы с подключением?». Там можно перенести ключ на другой сервер, выбрать другой способ подключения или получить зеркальную ссылку с другого хоста, который может быть не заблокирован. |
+| `faq.q8.question` | Can I buy a membership for someone else? | Можно ли купить членство для другого человека? |
+| `faq.q8.answer` | Yes - on your account page use "Buy codes to share" to purchase membership codes you can give to friends or family. Each one works on any account and doesn't affect yours. | Да. На странице аккаунта в разделе «Купить коды, чтобы поделиться» можно приобрести коды членства для друзей или родственников. Каждый код подходит для любого аккаунта и не влияет на ваш. |
 | `faq.q9.question` | Can I pay anonymously? | Можно ли оплатить анонимно? |
-| `faq.q9.answer` | Yes. You can pay with cryptocurrency - Bitcoin, or Monero and Zcash for the most privacy - with no account, email, or card. Your membership activates automatically once the payment confirms. | Да. Вы можете оплатить криптовалютой - Bitcoin, или Monero и Zcash для максимальной конфиденциальности - без учетной записи, электронной почты или карты. Ваша подписка активируется автоматически после подтверждения платежа. |
+| `faq.q9.answer` | Yes. You can pay with cryptocurrency - Bitcoin, or Monero and Zcash for the most privacy - with no account, email, or card. Your membership activates automatically once the payment confirms. | Да. Можно заплатить криптовалютой: Bitcoin, а для наибольшей приватности Monero или Zcash. Аккаунт, почта и карта для этого не нужны. Членство активируется автоматически, как только платёж подтвердится. |
 | `faq.q10.question` | Do you own your servers, or rent them? | У вас собственные серверы или арендованные? |
-| `faq.q10.answer` | We own our hardware and run it ourselves. Plenty of VPN companies rent theirs from datacenters or cloud hosts, which puts the machine your traffic passes through in someone else's hands - they can be pressured to hand it over, or just quietly copy what is on it. That is a line we are not willing to cross, so we buy and run our own equipment instead. It costs more and we grow slower because of it, but it is the only way the privacy promises on this page actually mean anything. | Мы владеем своим оборудованием и обслуживаем его сами. Многие VPN-компании арендуют серверы в дата-центрах или у облачных провайдеров, и тогда машина, через которую проходит ваш трафик, оказывается в чужих руках - её могут заставить передать или просто незаметно скопировать всё, что на ней есть. Мы не готовы переступить эту черту, поэтому покупаем и обслуживаем собственное оборудование. Это дороже, и из-за этого мы растём медленнее, но только так обещания приватности на этой странице действительно что-то значат. |
-| `faq.q11.question` | My app says "encryption: none". Is my connection encrypted? | ⚠️ **MISSING** |
-| `faq.q11.answer` | Yes. Your app always encrypts the connection with TLS 1.3. The "encryption" field is for an optional extra layer inside that connection, and "none" only means that extra layer is off. On REALITY and Hysteria connections the TLS runs from your app to our server, so the extra layer is not needed. On connections that pass through a CDN, the TLS ends at the CDN: apps that support the extra layer get an entry with it on (a long value starting with "mlkem768x25519plus"), so the CDN cannot read what is inside, while an entry that shows "none" there is readable by the CDN. Many current apps also use a post-quantum key exchange, which protects recorded traffic from future quantum computers. | ⚠️ **MISSING** |
+| `faq.q10.answer` | We own our hardware and run it ourselves. Plenty of VPN companies rent theirs from datacenters or cloud hosts, which puts the machine your traffic passes through in someone else's hands - they can be pressured to hand it over, or just quietly copy what is on it. That is a line we are not willing to cross, so we buy and run our own equipment instead. It costs more and we grow slower because of it, but it is the only way the privacy promises on this page actually mean anything. | Мы владеем своим оборудованием и обслуживаем его сами. Многие VPN-компании арендуют серверы в дата-центрах или у облачных провайдеров, и тогда машина, через которую проходит ваш трафик, оказывается в чужих руках: её владельцев могут заставить передать её, или они могут просто незаметно скопировать всё, что на ней есть. Мы не готовы переступить эту черту, поэтому покупаем и обслуживаем собственное оборудование. Это дороже, и из-за этого мы растём медленнее, но только так обещания приватности на этой странице действительно что-то значат. |
+| `faq.q11.question` | My app says "encryption: none". Is my connection encrypted? | В приложении написано «encryption: none». Моё соединение зашифровано? |
+| `faq.q11.answer` | Yes. Your app always encrypts the connection with TLS 1.3. The "encryption" field is for an optional extra layer inside that connection, and "none" only means that extra layer is off. On REALITY and Hysteria connections the TLS runs from your app to our server, so the extra layer is not needed. On connections that pass through a CDN, the TLS ends at the CDN: apps that support the extra layer get an entry with it on (a long value starting with "mlkem768x25519plus"), so the CDN cannot read what is inside, while an entry that shows "none" there is readable by the CDN. Many current apps also use a post-quantum key exchange, which protects recorded traffic from future quantum computers. | Да. Приложение всегда шифрует соединение с помощью TLS 1.3. Поле «encryption» относится к необязательному дополнительному слою внутри этого соединения, а «none» означает только то, что этот слой выключен. В подключениях REALITY и Hysteria TLS действует от вашего приложения до нашего сервера, поэтому дополнительный слой не нужен. В подключениях через CDN шифрование TLS заканчивается на CDN. Приложения, которые поддерживают дополнительный слой, получают запись, где он включён (длинное значение, которое начинается с «mlkem768x25519plus»), и CDN не может прочитать, что внутри. Если же в такой записи указано «none», CDN может прочитать то, что внутри. Многие современные приложения также используют постквантовый обмен ключами: он защищает записанный трафик от будущих квантовых компьютеров. |
 
 ## `threat` — Miscellaneous strings.
 
@@ -71,7 +67,7 @@ review.
 | `threat.q5.question` | Can my government or ISP tell that I am using FreeSocks? | Могут ли власти или провайдер понять, что я пользуюсь FreeSocks? |
 | `threat.q5.answer` | Sometimes censors can detect that circumvention traffic is in use even when they cannot read it. Our transports are designed to look like ordinary encrypted web traffic, and Internet Freedom Mode routes through infrastructure that is expensive to block. Still, whether use is detectable, and what the consequences are, varies by country. Weigh your local risk. | Иногда цензоры могут обнаружить сам факт использования трафика обхода блокировок, даже когда не могут его прочитать. Наши транспорты маскируются под обычный зашифрованный веб-трафик, а режим свободного интернета работает через инфраструктуру, которую дорого блокировать. Всё же то, заметно ли использование и каковы последствия, зависит от страны. Оцените свой местный риск. |
 | `threat.q6.question` | Why should I believe any of this? | Почему мне стоит этому верить? |
-| `threat.q6.answer` | The control plane is open source, so anyone can read exactly what it stores and check that there is no place a name, email, or IP address could even go. Claims that depend on server configuration (like disabled logging) are documented and enforced by the same code. You still have to trust the operator for the parts you cannot see, as with every VPN; our approach is to minimize what there is to trust. | Панель управления - открытый код, поэтому любой может прочитать, что именно она хранит, и убедиться, что в ней просто некуда записать имя, почту или IP-адрес. Утверждения, зависящие от настройки серверов (например, отключённые журналы), задокументированы и обеспечиваются тем же кодом. За то, чего вы не видите, вам всё равно придётся доверять оператору, как с любым VPN; наш подход - свести к минимуму то, чему нужно доверять. |
+| `threat.q6.answer` | The control plane is open source, so anyone can read exactly what it stores and check that there is no place a name, email, or IP address could even go. Claims that depend on server configuration (like disabled logging) are documented and enforced by the same code. You still have to trust the operator for the parts you cannot see, as with every VPN; our approach is to minimize what there is to trust. | У панели управления открытый код, поэтому любой может прочитать, что именно она хранит, и убедиться, что в ней просто некуда записать имя, почту или IP-адрес. Утверждения, зависящие от настройки серверов (например, отключённые журналы), задокументированы и обеспечиваются тем же кодом. В том, чего вы не видите, вам всё равно придётся доверять оператору, как с любым VPN. Мы стараемся свести к минимуму то, чему нужно доверять. |
 | `threat.q7.question` | Do payments link my identity to my browsing? | Связывают ли платежи мою личность с моими действиями в сети? |
 | `threat.q7.answer` | Membership is optional, and payment is handled by outside processors: we never store the payer's name, email, or address, and an order is tied to your account only through an opaque reference. Cryptocurrency options (including Monero) exist for people who do not want a card trail at all. | Членство необязательно, а оплату обрабатывают внешние платёжные системы: мы никогда не храним имя, почту или адрес плательщика, и заказ связан с вашим аккаунтом только через непрозрачный идентификатор. Для тех, кто вообще не хочет оставлять карточный след, есть оплата криптовалютой (включая Monero). |
 
@@ -81,7 +77,7 @@ review.
 | --- | --- | --- |
 | `common.copy` | Copy | Копировать |
 | `common.copied` | Copied to clipboard | Скопировано в буфер обмена |
-| `common.copyFailed` | Copy failed - select the text and copy it manually | Не удалось скопировать - выделите текст и скопируйте вручную |
+| `common.copyFailed` | Copy failed - select the text and copy it manually | Не удалось скопировать. Выделите текст и скопируйте вручную |
 | `common.download` | Download | Скачать |
 | `common.cancel` | Cancel | Отмена |
 | `common.close` | Close | Закрыть |
@@ -90,8 +86,8 @@ review.
 | `common.working` | Working… | Выполняется… |
 | `common.reload` | Reload | Перезагрузить |
 | `common.language` | Language | Язык |
-| `common.deviceCount [countPlural=one]` | 1 device | 1 устройство |
-| `common.deviceCount [countPlural=other]` | {count} devices | {count} устройств |
+| `common.deviceCount [countPlural=one]` | 1 device | {count} устройство |
+| `common.deviceCount [countPlural=other]` | {count} devices | {count} устройства |
 
 ## `nav` — The site header: navigation buttons, menu, language/theme controls.
 
@@ -102,6 +98,8 @@ review.
 | `nav.account` | My account | Мой аккаунт |
 | `nav.menu` | Menu | Меню |
 | `nav.home` | FreeSocks home | Главная FreeSocks |
+| `nav.darkTheme` | Switch to dark theme | Включить тёмную тему |
+| `nav.lightTheme` | Switch to light theme | Включить светлую тему |
 
 ## `captcha` — The proof-of-work human check widget states.
 
@@ -110,32 +108,29 @@ review.
 | `captcha.initial` | I'm human | Я человек |
 | `captcha.verifying` | Verifying… | Проверка… |
 | `captcha.solved` | Verified | Проверено |
-| `captcha.error` | Check failed - retry | Проверка не удалась - повторите |
+| `captcha.error` | Check failed - retry | Проверка не удалась, повторите |
 | `captcha.failedTitle` | Couldn't complete the human check. | Не удалось пройти проверку. |
 | `captcha.failedBody` | The check runs on your device and didn't finish. This is usually a network problem, not something you did wrong. | Проверка выполняется на вашем устройстве и не завершилась. Обычно это проблема с сетью, а не ваша ошибка. |
 | `captcha.failedTip1` | Wait a moment, then try again | Подождите немного и попробуйте снова |
-| `captcha.failedTip2` | Try a different network - or a VPN if sites are blocked where you are | Попробуйте другую сеть - или VPN/прокси, если сайты заблокированы в вашем регионе |
+| `captcha.failedTip2` | Try a different network - or a VPN if sites are blocked where you are | Попробуйте другую сеть или VPN, если сайты в вашем регионе заблокированы |
 | `captcha.failedTip3` | Still stuck? Try a private/incognito window or turn off browser extensions | Всё ещё не работает? Откройте приватное окно или отключите расширения браузера |
 
 ## `reveal` — The save-your-account-number modal (the 32-digit sign-in number is shown ONCE; users must download it and paste it back to verify). The single most safety-critical copy in the product.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `reveal.title` | Save your account number now | Сохраните номер аккаунта сейчас |
-| `reveal.subtitle` | This 32-digit number is the ONLY way to sign in again. There is no email or password to recover it. If you lose it, your account is gone for good. | Этот 32-значный номер - единственный способ снова войти. Нет ни почты, ни пароля для восстановления. Если вы его потеряете, аккаунт будет утрачен навсегда. |
-| `reveal.cannotRecover` | We cannot recover it for you - not even support can. | Мы не сможем его восстановить - даже поддержка не сможет. |
-| `reveal.saveHint` | Save it in a password manager, or write it down somewhere safe and private. | Сохраните его в менеджере паролей или запишите в надёжном личном месте. |
-| `reveal.downloadRequired` | Download your account number to continue. Keep the file somewhere safe. | Скачайте номер аккаунта, чтобы продолжить. Храните файл в надёжном месте. |
+| `reveal.title` | Save your account number | Сохраните номер аккаунта |
+| `reveal.subtitle` | You need this number to sign in again. There is no email or password, and we can't get it back for you. | Этот номер нужен, чтобы снова войти. Нет ни почты, ни пароля, и мы не сможем восстановить номер для вас. |
+| `reveal.cannotRecover` | We cannot recover it for you - not even support can. | Мы не сможем его восстановить, и поддержка тоже не сможет. |
+| `reveal.saveHint` | Keep it in your notes, a password manager, or on paper somewhere private. | Храните его в заметках, в менеджере паролей или на бумаге в надёжном личном месте. |
 | `reveal.continue` | Continue | Продолжить |
-| `reveal.verifyTitle` | Confirm you saved it | Подтвердите, что вы его сохранили |
-| `reveal.verifySubtitle` | Your account number is now hidden. Enter or paste it from the copy you just saved to confirm you can sign in later. | Номер аккаунта теперь скрыт. Введите или вставьте его из только что сохранённой копии, чтобы подтвердить, что вы сможете войти позже. |
-| `reveal.verifyPlaceholder` | Paste your 32-digit account number | Вставьте свой 32-значный номер аккаунта |
-| `reveal.verifyMismatch` | That doesn't match your account number. Check the copy you saved, or go back to see it again. | Это не совпадает с вашим номером аккаунта. Проверьте сохранённую копию или вернитесь назад, чтобы посмотреть его снова. |
-| `reveal.back` | Back | Назад |
-| `reveal.done` | I've saved it | Я сохранил |
 | `reveal.savedConfirmed` | Account number saved and verified | Номер аккаунта сохранён и подтверждён |
 | `reveal.downloadFilename` | freesocks-account-number.txt | freesocks-account-number.txt |
 | `reveal.leaveWarning` | Your account number is still on screen. If you leave now without saving it, you will not be able to sign in again. | Номер аккаунта всё ещё на экране. Если вы уйдёте сейчас, не сохранив его, вы не сможете снова войти. |
+| `reveal.saveFile` | Save as a file | Сохранить как файл |
+| `reveal.copiedHint` | Copied. Paste it into your notes or a password manager now, before you copy anything else. | Скопировано. Вставьте номер в заметки или менеджер паролей сейчас, пока не скопировали что-то ещё. |
+| `reveal.savedCheckbox` | I saved my number where I can find it again | Номер сохранён там, где я смогу его найти |
+| `reveal.notSavedHere` | You haven't saved or copied it here. If you wrote down all 32 digits, press Continue again. | Вы не сохранили и не скопировали номер здесь. Если вы записали все 32 цифры, нажмите «Продолжить» ещё раз. |
 
 ## `support` — The support-ID line (a non-secret handle for contacting support).
 
@@ -152,7 +147,7 @@ review.
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `login.title` | Sign in with your account number | Войдите по номеру аккаунта |
-| `login.subtitle` | Enter the 32-digit account number you saved. It's the only way to sign in - there's no email or password to recover. | Введите 32-значный номер аккаунта, который вы сохранили. Это единственный способ войти - нет почты или пароля для восстановления. |
+| `login.subtitle` | Enter the 32-digit account number you saved. It's the only way to sign in - there's no email or password to recover. | Введите 32-значный номер аккаунта, который вы сохранили. Это единственный способ войти: нет ни почты, ни пароля для восстановления. |
 | `login.label` | Account number | Номер аккаунта |
 | `login.show` | Show | Показать |
 | `login.hide` | Hide | Скрыть |
@@ -162,8 +157,8 @@ review.
 | `login.getOne` | Get a free account | Получить бесплатный аккаунт |
 | `login.failed` | Sign-in failed | Не удалось войти |
 | `login.success` | Signed in | Вы вошли |
-| `login.credentialManagement` | Sign in again to manage your account number or passkeys. | Войдите ещё раз, чтобы управлять номером аккаунта или ключами доступа. |
-| `login.sessionExpired` | Please sign in again - your session may have ended. | Пожалуйста, войдите снова - возможно, ваша сессия завершилась. |
+| `login.credentialManagement` | Sign in again to manage your account number or passkeys. | Войдите ещё раз, чтобы управлять номером аккаунта или пасс-ключами. |
+| `login.sessionExpired` | Please sign in again - your session may have ended. | Пожалуйста, войдите снова. Возможно, ваша сессия завершилась. |
 | `login.popBroken` | Your browser can't secure this session because Web Workers are blocked or unavailable. Enable them (check your browser's privacy settings) or try a different browser, then sign in again. | Ваш браузер не может защитить эту сессию: Web Workers заблокированы или недоступны. Включите их (проверьте настройки приватности браузера) или используйте другой браузер, затем войдите снова. |
 | `login.digitProgress` | {count} of {total} digits entered | {count} из {total} цифр введено |
 | `login.or` | or | или |
@@ -173,7 +168,7 @@ review.
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `passkey.title` | Passkeys | Пасс-ключи |
-| `passkey.desc` | Sign in with Face ID, Touch ID, a security key, or your password manager - no account number to type. | Входите через Face ID, Touch ID, аппаратный ключ безопасности или менеджер паролей - без ввода номера аккаунта. |
+| `passkey.desc` | Sign in with Face ID, Touch ID, a security key, or your password manager - no account number to type. | Входите через Face ID, Touch ID, аппаратный ключ безопасности или менеджер паролей, без ввода номера аккаунта. |
 | `passkey.warning` | Heads-up: a passkey saved on your phone or in your browser may sync to your Apple or Google account, which can link this anonymous account to that identity. Use a hardware security key, or skip passkeys, if that matters to you. | Важно: пасс-ключ, сохранённый на телефоне или в браузере, может синхронизироваться с вашим аккаунтом Apple или Google, и это может связать этот анонимный аккаунт с вашей личностью. Если для вас это важно, используйте аппаратный ключ безопасности или не используйте пасс-ключи. |
 | `passkey.unsupported` | This device or browser doesn't support passkeys. | Это устройство или браузер не поддерживает пасс-ключи. |
 | `passkey.none` | No passkeys yet. Your account number still signs you in. | Пасс-ключей пока нет. Номер аккаунта по-прежнему позволяет войти. |
@@ -193,52 +188,57 @@ review.
 | `passkey.signInFailed` | Passkey sign-in failed | Не удалось войти с пасс-ключом |
 | `passkey.notNow` | Not now | Не сейчас |
 
-## `account` — The signed-in /account dashboard: connection, membership, codes, security tabs. *(14 missing)*
+## `account` — The signed-in /account dashboard: connection, membership, codes, security tabs.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `account.title` | Your account | Ваш аккаунт |
-| `account.tierLabel` | Your plan | Ваш план |
+| `account.tierLabel` | Your plan | Ваш тариф |
 | `account.statusActive` | Active | Активен |
 | `account.statusGrace` | Expiring soon | Скоро истекает |
-| `account.statusDisabled` | Disabled | Истёк |
+| `account.statusDisabled` | Disabled | Отключён |
 | `account.regenerate` | Create a new key | Создать новый ключ |
 | `account.switchBackend` | Switch server type | Сменить тип сервера |
 | `account.rotate` | Change account number | Сменить номер аккаунта |
 | `account.signOut` | Sign out | Выйти |
 | `account.redeemTitle` | Have a membership code? | Есть код членства? |
-| `account.redeemPlaceholder` | FSM-XXXX-XXXX-XXXX | ФСМ-XXXX-XXXX-XXXX |
+| `account.redeemPlaceholder` | FSM-XXXX-XXXX-XXXX | FSM-XXXX-XXXX-XXXX |
 | `account.redeemSubmit` | Redeem code | Активировать код |
-| `account.redeemSuccess` | Redeemed - you're now on {tier} for {days} more days. | Активировано - теперь у вас {tier} ещё на {days} дн. |
+| `account.redeemSuccess` | Redeemed - you're now on {tier} for {days} more days. | Активировано. Теперь у вас {tier} ещё на {days} дн. |
 | `account.redeemFailed` | That code is not valid, or has already been used. | Этот код недействителен или уже использован. |
 | `account.redeemAriaLabel` | Membership code | Код членства |
 | `account.switchTo` | Switch to {label} | Перейти на {label} |
 | `account.devicesTitle` | Connected devices | Подключённые устройства |
 | `account.lastSeen` | Last seen {date} | Последняя активность {date} |
-| `account.noSubTitle` | No key yet | Подписки пока нет |
-| `account.noSubBody` | Create your key to get a link you can use in any compatible VPN app. | Создайте первую подписку, чтобы получить ссылку для любого совместимого VPN-клиента. |
-| `account.createSub` | Get my key | Создать подписку |
-| `account.creating` | Creating your key… | Создание… |
+| `account.noSubTitle` | No key yet | Ключа пока нет |
+| `account.noSubBody` | Create your key to get a link you can use in any compatible VPN app. | Создайте ключ, чтобы получить ссылку для любого совместимого VPN-приложения. |
+| `account.createSub` | Get my key | Получить ключ |
+| `account.creating` | Creating your key… | Создаём ключ… |
 | `account.rotateTitle` | Change your account number? | Сменить номер аккаунта? |
-| `account.rotateBody` | A new 32-digit number is generated and shown once. Your current number stops working immediately. Anyone who has it loses access. Do this if your number may have leaked. All passkeys on the account will be removed, and other sessions will be signed out. | Будет создан новый 32-значный номер, показанный только один раз. Текущий номер сразу перестанет работать - все, у кого он есть, потеряют доступ. Делайте это, если номер мог утечь. Все ключи доступа к аккаунту будут удалены, а остальные сеансы завершатся. |
+| `account.rotateBody` | A new 32-digit number is generated and shown once. Your current number stops working immediately. Anyone who has it loses access. Do this if your number may have leaked. All passkeys on the account will be removed, and other sessions will be signed out. | Будет создан новый 32-значный номер, он показывается только один раз. Текущий номер сразу перестанет работать. Все, у кого он есть, потеряют доступ. Делайте это, если номер мог утечь. Все пасс-ключи аккаунта будут удалены, а остальные сеансы завершатся. |
 | `account.rotateConfirm` | Yes, change it | Да, сменить |
+| `account.rotateReplaceKey` | Also replace my key | Заодно заменить ключ |
+| `account.rotateReplaceKeyHint` | Recommended if your number leaked: anyone who saw your key's link loses it too. You will need to re-import the new key on each device. The old link works for 24 more hours. | Рекомендуется, если номер мог утечь: тот, кто видел ссылку на ваш ключ, тоже потеряет доступ. Новый ключ нужно будет заново импортировать на каждом устройстве. Старая ссылка работает ещё 24 часа. |
 | `account.rotating` | Rotating… | Смена… |
 | `account.rotateFailedTitle` | Could not change the account number | Не удалось сменить номер аккаунта |
 | `account.refreshMembership` | Already paid? Check for my membership | Уже оплатили? Проверить членство |
 | `account.memberActiveTitle` | Membership active | Членство активно |
 | `account.memberActiveExpiry` | Active until {date} | Активно до {date} |
-| `account.udpUnavailable.title` | UDP connection unavailable right now | ⚠️ **MISSING** |
-| `account.udpUnavailable.body` | No server is answering your Hysteria connection right now. To stay connected, pick another connection mode, or copy your configuration again later. | ⚠️ **MISSING** |
-| `account.bundleUnavailable.title` | Some ways to connect are off right now | ⚠️ **MISSING** |
-| `account.bundleUnavailable.body` | Not available right now: {modes}. Your app uses the other ways meanwhile. Copy your configuration again later to get them back. | ⚠️ **MISSING** |
-| `account.appNotice.oldTitle` | One of your apps is too old to connect | ⚠️ **MISSING** |
-| `account.appNotice.modeTitle` | One of your apps can't use this connection mode | ⚠️ **MISSING** |
-| `account.appNotice.oldBody` | An app that fetched your link in the last 7 days got a message in place of a connection. Install one of the supported apps and add your link to it. Your other apps are not affected. | ⚠️ **MISSING** |
-| `account.appNotice.modeBody` | An app that fetched your link in the last 7 days got a message in place of a connection. Install one of the supported apps, or pick another connection mode. | ⚠️ **MISSING** |
-| `account.appNotice.action` | See supported apps | ⚠️ **MISSING** |
-| `account.map.title` | Where your key lives | ⚠️ **MISSING** |
-| `account.map.network` | One of {count} FreeSocks locations | ⚠️ **MISSING** |
-| `account.map.aria` | Globe of FreeSocks server locations, highlighting yours | ⚠️ **MISSING** |
+| `account.noServers.title` | This connection mode has no servers right now | В этом режиме подключения сейчас нет серверов |
+| `account.noServers.body` | Your app can't connect with this key as it is. Pick another connection mode, then refresh your key in the app. | Сейчас приложение не может подключиться с этим ключом. Выберите другой режим подключения, затем обновите ключ в приложении. |
+| `account.noServers.action` | Pick another connection mode | Выбрать другой режим подключения |
+| `account.udpUnavailable.title` | UDP connection unavailable right now | UDP-подключение сейчас недоступно |
+| `account.udpUnavailable.body` | No server is answering your Hysteria connection right now. To stay connected, pick another connection mode, or copy your configuration again later. | Сейчас ни один сервер не отвечает на ваше подключение Hysteria. Чтобы оставаться на связи, выберите другой режим подключения или скопируйте конфигурацию ещё раз позже. |
+| `account.bundleUnavailable.title` | Some ways to connect are off right now | Некоторые способы подключения сейчас отключены |
+| `account.bundleUnavailable.body` | Not available right now: {modes}. Your app uses the other ways meanwhile. Copy your configuration again later to get them back. | Сейчас недоступно: {modes}. Пока что приложение использует другие способы. Чтобы вернуть недоступные, скопируйте конфигурацию ещё раз позже. |
+| `account.appNotice.oldTitle` | One of your apps is too old to connect | Одно из ваших приложений слишком старое и не может подключиться |
+| `account.appNotice.modeTitle` | One of your apps can't use this connection mode | Одно из ваших приложений не поддерживает этот режим подключения |
+| `account.appNotice.oldBody` | An app that fetched your link in the last 7 days got a message in place of a connection. Install one of the supported apps and add your link to it. Your other apps are not affected. | За последние 7 дней одно из приложений запросило вашу ссылку и вместо подключения получило сообщение. Установите одно из поддерживаемых приложений и добавьте в него ссылку. Других ваших приложений это не касается. |
+| `account.appNotice.modeBody` | An app that fetched your link in the last 7 days got a message in place of a connection. Install one of the supported apps, or pick another connection mode. | За последние 7 дней одно из приложений запросило вашу ссылку и вместо подключения получило сообщение. Установите одно из поддерживаемых приложений или выберите другой режим подключения. |
+| `account.appNotice.action` | See supported apps | Поддерживаемые приложения |
+| `account.map.title` | Where your key lives | Где находится ваш ключ |
+| `account.map.network` | One of {count} FreeSocks locations | Одна из локаций FreeSocks (всего {count}) |
+| `account.map.aria` | Globe of FreeSocks server locations, highlighting yours | Глобус с локациями серверов FreeSocks, ваша выделена |
 | `account.tab.connection` | Connection | Подключение |
 | `account.tab.membership` | Membership | Членство |
 | `account.tab.gifts` | Gifts & referrals | Подарки и приглашения |
@@ -248,30 +248,30 @@ review.
 | `account.regenSuccessBody` | Re-import it on each of your devices. The old URL has stopped working; connections already set up keep working for 24 more hours. | Импортируйте её заново на каждом устройстве. Старая ссылка больше не работает; уже настроенные подключения продолжат работать ещё 24 часа. |
 | `account.regenFailedTitle` | Could not create a new key | Не удалось создать новый ключ |
 | `account.switchSuccessTitle` | Switched to {tier} | Вы перешли на {tier} |
-| `account.switchSuccessBody` | Check your account for the connection details for your new server type. | ⚠️ **MISSING** |
+| `account.switchSuccessBody` | Check your account for the connection details for your new server type. | Данные для подключения к новому типу сервера смотрите в своём аккаунте. |
 | `account.switchFailedTitle` | Could not switch server type | Не удалось сменить тип сервера |
 | `account.refreshWelcome` | Welcome to {tier} | Добро пожаловать в {tier} |
 | `account.refreshNoneTitle` | No active membership found yet | Активное членство пока не найдено |
 | `account.refreshNoneBody` | If you just paid, give it a moment and try again. | Если вы только что оплатили, подождите немного и повторите. |
 | `account.refreshFailedTitle` | Could not refresh membership | Не удалось обновить членство |
 | `account.graceTitle` | Your account is in a grace period | Аккаунт в льготном периоде |
-| `account.graceBody` | Your membership has lapsed, so this account will be limited soon. Renew - donate or redeem a membership code below - to keep your plan. | Членство закончилось, и скоро аккаунт будет ограничен. Продлите его - пожертвуйте или активируйте код членства ниже - чтобы сохранить тариф. |
-| `account.graceRenewBody` | Your membership has lapsed, so this account will be limited soon. Renew to keep your plan. | ⚠️ **MISSING** |
+| `account.graceBody` | Your membership has lapsed, so this account will be limited soon. Renew - donate or redeem a membership code below - to keep your plan. | Членство закончилось, и скоро аккаунт будет ограничен. Чтобы сохранить тариф, продлите членство: сделайте пожертвование или активируйте код членства ниже. |
+| `account.graceRenewBody` | Your membership has lapsed, so this account will be limited soon. Renew to keep your plan. | Членство закончилось, и скоро аккаунт будет ограничен. Продлите его, чтобы сохранить тариф. |
 | `account.disabledTitle` | Your account is currently disabled | Аккаунт сейчас отключён |
 | `account.disabledBody` | New keys and changes are paused on this account. Redeem a membership code below to reactivate it, or contact support and share your Support ID. | Новые ключи и изменения для этого аккаунта приостановлены. Активируйте код членства ниже, чтобы вернуть доступ, или напишите в поддержку, указав свой ID для поддержки. |
-| `account.rotateHint` | Replace your 32-digit account number if it may have leaked - or, if you never saved it, rotate now to get a fresh one you can save. The old one stops working immediately. | Замените свой 32-значный номер счета, если произошла утечка данных. Старый номер перестанет работать немедленно. |
+| `account.rotateHint` | Replace your 32-digit account number if it may have leaked - or, if you never saved it, rotate now to get a fresh one you can save. The old one stops working immediately. | Замените 32-значный номер аккаунта, если он мог утечь. Если вы его так и не сохранили, смените его сейчас и сохраните новый. Старый номер сразу перестанет работать. |
 | `account.section.membership.title` | Membership | Членство |
-| `account.section.membership.desc` | Your plan - upgrade, extend, or redeem a membership code. | Ваш план — обновление, продление или погашение кода участника. |
+| `account.section.membership.desc` | Your plan - upgrade, extend, or redeem a membership code. | Ваш тариф: оформить или продлить членство, активировать код членства. |
 | `account.section.gifts.title` | Gifts & referrals | Подарки и приглашения |
 | `account.section.gifts.desc` | Buy codes to share, and invite people you trust. | Купите коды в подарок и пригласите тех, кому доверяете. |
 | `account.section.codes.title` | Codes & gifts | Коды и подарки |
-| `account.section.codes.desc` | Redeem a membership code, or buy codes to share with others. | Активируйте промокод или купите коды, чтобы поделиться ими с другими. |
-| `account.section.security.title` | Account & security | Учетная запись и безопасность |
-| `account.section.security.desc` | Your support ID and account-number controls. | Ваш идентификатор службы поддержки и номер счета находятся под контролем. |
-| `account.deviceRevoke` | Revoke | Отменить |
-| `account.deviceRevokedTitle` | Device revoked | Устройство аннулировано |
-| `account.deviceRevokedBody` | The slot is free. That device loses access until it re-imports your subscription. | Слот бесплатный. Это устройство потеряет доступ, пока не повторно не импортирует вашу подписку. |
-| `account.deviceRevokeFailedTitle` | Couldn't revoke the device | Не удалось отозвать устройство. |
+| `account.section.codes.desc` | Redeem a membership code, or buy codes to share with others. | Активируйте код членства или купите коды, чтобы поделиться ими с другими. |
+| `account.section.security.title` | Account & security | Аккаунт и безопасность |
+| `account.section.security.desc` | Your support ID and account-number controls. | Ваш ID для поддержки и управление номером аккаунта. |
+| `account.deviceRevoke` | Revoke | Отключить |
+| `account.deviceRevokedTitle` | Device revoked | Устройство отключено |
+| `account.deviceRevokedBody` | The slot is free. That device loses access until it re-imports your subscription. | Место освободилось. Это устройство не получит доступ, пока заново не импортирует вашу подписку. |
+| `account.deviceRevokeFailedTitle` | Couldn't revoke the device | Не удалось отключить устройство |
 | `account.deleteAccount.title` | Delete account | Удаление аккаунта |
 | `account.deleteAccount.hint` | Delete this account and everything tied to it: your keys, mirror links and history. This cannot be undone. | Удалить этот аккаунт и всё, что с ним связано: ключи, зеркальные ссылки и историю. Это нельзя отменить. |
 | `account.deleteAccount.button` | Delete account | Удалить аккаунт |
@@ -287,16 +287,14 @@ review.
 | `account.deleteAccount.doneTitle` | Your account is deleted | Ваш аккаунт удалён |
 | `account.deleteAccount.doneBody` | Your keys will stop working shortly. This device is signed out. | Ваши ключи скоро перестанут работать. На этом устройстве выполнен выход. |
 
-## `hero` — The subscription panel: the key/URL block, traffic + expiry stats, QR, status callouts. *(10 missing)*
+## `hero` — The subscription panel: the key/URL block, traffic + expiry stats, QR, status callouts.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `hero.titleDefault` | Your key | Ваша подписка |
-| `hero.urlLabelSubscription` | Your link | Ссылка подписки |
-| `hero.urlLabelMirror` | Your mirror link | ⚠️ **MISSING** |
+| `hero.titleDefault` | Your key | Ваш ключ |
+| `hero.urlLabelSubscription` | Your link | Ваша ссылка |
+| `hero.urlLabelMirror` | Your mirror link | Ваша зеркальная ссылка |
 | `hero.urlLabelAccessKey` | Access key | Ключ доступа |
-| `hero.tierLine` | Plan {tier} | Тариф {tier} |
-| `hero.viaLine` | via {backend} | через {backend} |
 | `hero.copyUrl` | Copy link | Копировать ссылку |
 | `hero.copiedShort` | Copied | Скопировано |
 | `hero.qrShow` | QR | QR |
@@ -313,41 +311,38 @@ review.
 | `hero.downloaded` | Downloaded {filename} | Скачан файл {filename} |
 | `hero.traffic` | Traffic | Трафик |
 | `hero.unlimited` | Unlimited | Безлимит |
-| `hero.configBelowNote` | Your full configuration is below - add the servers by hand. For privacy, the auto-updating subscription link isn't shown by default (your app would fetch it through a CDN). | Ваша полная конфигурация ниже - добавьте серверы вручную. Для приватности автообновляемая ссылка подписки по умолчанию не показывается (приложение получало бы её через CDN). |
+| `hero.configBelowNote` | Your full configuration is below - add the servers by hand. For privacy, the auto-updating subscription link isn't shown by default (your app would fetch it through a CDN). | Ваша полная конфигурация ниже: добавьте серверы вручную. Для приватности автообновляемая ссылка подписки по умолчанию не показывается (приложение получало бы её через CDN). |
 | `hero.showUrlAnyway` | Show the subscription link anyway | Всё равно показать ссылку подписки |
-| `hero.urlDangerBody` | This link works in any app, but the app then downloads your configuration through a third-party CDN in plain text - the CDN operator can see your server details and that you use FreeSocks. That is exactly what this focus avoids. Use it only if your app cannot import the configuration below. | Эта ссылка работает в любом приложении, но тогда приложение скачивает вашу конфигурацию через стороннюю CDN в открытом виде - оператор CDN может видеть данные вашего сервера и то, что вы пользуетесь FreeSocks. Именно этого избегает этот приоритет. Используйте её, только если ваше приложение не может импортировать конфигурацию ниже. |
+| `hero.urlDangerBody` | This link works in any app, but the app then downloads your configuration through a third-party CDN in plain text - the CDN operator can see your server details and that you use FreeSocks. That is exactly what this focus avoids. Use it only if your app cannot import the configuration below. | Эта ссылка работает в любом приложении, но тогда приложение скачивает вашу конфигурацию через стороннюю CDN в открытом виде. Оператор CDN может видеть данные вашего сервера и то, что вы пользуетесь FreeSocks. Выбранный режим нужен как раз для того, чтобы этого избежать. Используйте ссылку, только если приложение не может импортировать конфигурацию ниже. |
 | `hero.usedSoFar` | {amount} used so far | Использовано {amount} |
 | `hero.leftThisPeriod` | {amount} left this period. | Осталось {amount} в этом периоде. |
-| `hero.nearlyOut` | Nearly out, only {amount} left this period. | Почти исчерпано - осталось всего {amount} в этом периоде. |
+| `hero.nearlyOut` | Nearly out, only {amount} left this period. | Почти исчерпано: осталось всего {amount} в этом периоде. |
 | `hero.expires` | Expires | Истекает |
 | `hero.noExpiry` | No expiry | Бессрочно |
-| `hero.validityLabel` | Validity | ⚠️ **MISSING** |
-| `hero.staysActive` | Active while you use it | ⚠️ **MISSING** |
-| `hero.idleNote` | Paused after {days} days of no use - sign in to reactivate. | ⚠️ **MISSING** |
+| `hero.validityLabel` | Validity | Срок действия |
+| `hero.staysActive` | Active while you use it | Активен, пока вы им пользуетесь |
+| `hero.idleNote` | Paused after {days} days of no use - sign in to reactivate. | Приостанавливается, если не пользоваться {days} дн. Чтобы снова включить, войдите в аккаунт. |
 | `hero.expiresToday` | Expires today | Истекает сегодня |
-| `hero.daysRemaining [countPlural=one]` | 1 day remaining | Осталось 1 день |
-| `hero.daysRemaining [countPlural=other]` | {count} days remaining | Осталось {count} дней |
-| `hero.expiredDaysAgo [countPlural=one]` | Expired 1 day ago | Истекла 1 день назад |
-| `hero.expiredDaysAgo [countPlural=other]` | Expired {count} days ago | Истекла {count} дней назад |
-| `hero.nodeOnline` | Node online | Узел в сети |
-| `hero.nodeOffline` | Node offline | Узел не в сети |
-| `hero.nodeUnknown` | Node status unknown | Статус узла неизвестен |
+| `hero.daysRemaining [countPlural=one]` | 1 day remaining | Остался {count} день |
+| `hero.daysRemaining [countPlural=other]` | {count} days remaining | Осталось {count} дня |
+| `hero.expiredDaysAgo [countPlural=one]` | Expired 1 day ago | Истёк {count} день назад |
+| `hero.expiredDaysAgo [countPlural=other]` | Expired {count} days ago | Истёк {count} дня назад |
+| `hero.nodeUnknown` | Server status unknown | Состояние сервера неизвестно |
 | `hero.nodeStatusLink` | Network status | Состояние сети |
-| `hero.relayRefreshSuggested` | New connection details are available. Update this subscription in your app to keep connecting. | ⚠️ **MISSING** |
-| `hero.manualRefreshApp` | {app} does not update by itself. Update this subscription in {app} by hand now, or switch to a recommended app that updates on its own. | ⚠️ **MISSING** |
-| `hero.manualRefreshAppOff` | {app} does not update by itself unless you turn that on in its settings. Update this subscription in {app} by hand now, or switch to a recommended app that updates on its own. | ⚠️ **MISSING** |
-| `hero.manualRefreshAppsLink` | See recommended apps | ⚠️ **MISSING** |
-| `hero.relayEntry` | Your app lists it as “{name}”. | ⚠️ **MISSING** |
-| `hero.relayEntries` | Your app lists “{primary}” and “{backup}”. If one stops working, pick the other. | ⚠️ **MISSING** |
-| `hero.nodeOnlineHint` | The server behind your config is up and responding. If you still can't connect, your network or ISP is likely filtering it - try another connection mode or location. | Сервер вашей конфигурации работает и отвечает. Если подключиться всё равно не удаётся, скорее всего, ваша сеть или провайдер его фильтрует - попробуйте другой режим подключения или другую локацию. |
-| `hero.nodeOfflineBody` | The server behind your config is currently offline. This is on our side, not your network. Try again in a few minutes, or create a new config (optionally in a different location). | Сервер вашей конфигурации сейчас не в сети. Проблема на нашей стороне, а не в вашей сети. Попробуйте снова через несколько минут или создайте новую конфигурацию (можно в другой локации). |
-| `hero.keyLimited` | You've used all your data for this period. It resets automatically, or you can upgrade for more. | Вы использовали весь свой трафик за этот период. Он автоматически обнуляется, или вы можете приобрести более дорогой тарифный план. |
-| `hero.keyExpired` | This key has expired. Renew your membership or create a new key to reconnect. | Срок действия этого ключа истек. Продлите свою подписку или создайте новый ключ для повторного подключения. |
-| `hero.keyDisabled` | This key is currently disabled. If your membership lapsed, renew it; otherwise contact support with your support ID. | Этот ключ в настоящее время отключен. Если срок действия вашей подписки истек, продлите ее; в противном случае свяжитесь со службой поддержки, указав свой идентификатор службы поддержки. |
-| `hero.resetsInDays [countPlural=one]` | Resets in 1 day | Сброс через 1 день |
-| `hero.resetsInDays [countPlural=other]` | Resets in {count} days | Сбросы в {count} днях |
+| `hero.relayRefreshSuggested` | New connection details are available. Update this subscription in your app to keep connecting. | Появились новые данные для подключения. Обновите эту подписку в приложении, чтобы и дальше подключаться. |
+| `hero.manualRefreshApp` | {app} does not update by itself. Update this subscription in {app} by hand now, or switch to a recommended app that updates on its own. | {app} не обновляется автоматически. Обновите эту подписку в {app} вручную сейчас или перейдите на рекомендуемое приложение, которое обновляется само. |
+| `hero.manualRefreshAppOff` | We have new servers for you. Update your key in {app}, then disconnect and connect again. Or switch to an app that updates by itself. | У нас есть для вас новые серверы. Обновите ключ в {app}, затем отключитесь и подключитесь снова. Или перейдите на приложение, которое обновляется само. |
+| `hero.manualRefreshAppsLink` | See recommended apps | Рекомендуемые приложения |
+| `hero.relayEntries` | Your app lists “{primary}” and “{backup}”. If one stops working, pick the other. | В приложении есть записи «{primary}» и «{backup}». Если одна перестанет работать, выберите другую. |
+| `hero.nodeOnlineHint` | Your server is online. If you can't connect, your network is probably blocking it. | Ваш сервер в сети. Если подключиться не удаётся, скорее всего, его блокирует ваша сеть. |
+| `hero.nodeOfflineBody` | This server is offline. The problem is on our side, not your network. Try again in a few minutes, or create a new key. | Этот сервер не в сети. Проблема на нашей стороне, а не в вашей сети. Попробуйте снова через несколько минут или создайте новый ключ. |
+| `hero.keyLimited` | You've used all your data for this period. It resets automatically, or you can upgrade for more. | Вы использовали весь трафик за этот период. Он обновится автоматически, или можно перейти на тариф с большим трафиком. |
+| `hero.keyExpired` | This key has expired. Renew your membership or create a new key to reconnect. | Срок действия этого ключа истёк. Чтобы снова подключиться, продлите членство или создайте новый ключ. |
+| `hero.keyDisabled` | This key is currently disabled. If your membership lapsed, renew it; otherwise contact support with your support ID. | Этот ключ сейчас отключён. Если членство закончилось, продлите его. В остальных случаях напишите в поддержку и укажите свой ID для поддержки. |
+| `hero.resetsInDays [countPlural=one]` | Resets in 1 day | Обновится через {count} день |
+| `hero.resetsInDays [countPlural=other]` | Resets in {count} days | Обновится через {count} дня |
 
-## `location` — Miscellaneous strings. *(11 missing)*
+## `location` — Miscellaneous strings.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
@@ -355,56 +350,56 @@ review.
 | `location.auto` | Automatic (least busy) | Автоматически (наименее загруженная) |
 | `location.offline` | offline | не в сети |
 | `location.pickerHint` | Where your config's server is. Automatic picks the least busy location; pick one yourself if it works better on your network. | Где находится сервер вашей конфигурации. Автоматический выбор берёт наименее загруженную локацию; выберите сами, если в вашей сети так работает лучше. |
-| `location.recommended` | Recommended for you | ⚠️ **MISSING** |
-| `location.pickerHintRecommended` | Automatic tries the locations recommended for your country first. Pick one yourself if another works better on your network. | ⚠️ **MISSING** |
-| `location.membersOnly` | Members | ⚠️ **MISSING** |
-| `location.current` | Current | ⚠️ **MISSING** |
-| `location.lockedTitle` | {location} is for members | ⚠️ **MISSING** |
-| `location.lockedBody` | Upgrade your membership to connect from {location}. Your key uses a location included in your plan until then. | ⚠️ **MISSING** |
-| `location.lockedCta` | See membership | ⚠️ **MISSING** |
-| `location.pickedLocked` | Members only | ⚠️ **MISSING** |
-| `location.keepsFirst` | Your free key stays in the location you picked first. Members can switch location at any time. | ⚠️ **MISSING** |
-| `location.autoShort` | Automatic | ⚠️ **MISSING** |
-| `location.autoHint` | Least busy | ⚠️ **MISSING** |
+| `location.recommended` | Recommended for you | Рекомендуется для вас |
+| `location.pickerHintRecommended` | Automatic tries the locations recommended for your country first. Pick one yourself if another works better on your network. | При автоматическом выборе сначала пробуются локации, рекомендованные для вашей страны. Выберите сами, если в вашей сети другая работает лучше. |
+| `location.membersOnly` | Members | Для участников |
+| `location.current` | Current | Текущая |
+| `location.lockedTitle` | {location} is for members | Локация {location} доступна участникам |
+| `location.lockedBody` | Upgrade your membership to connect from {location}. Your key uses a location included in your plan until then. | Чтобы подключаться через локацию {location}, оформите членство. До этого ваш ключ работает в локации, которая входит в ваш тариф. |
+| `location.lockedCta` | See membership | Подробнее о членстве |
+| `location.pickedLocked` | Members only | Только для участников |
+| `location.keepsFirst` | Your free key stays in the location you picked first. Members can switch location at any time. | Бесплатный ключ остаётся в локации, которую вы выбрали сначала. Участники могут менять локацию в любое время. |
+| `location.autoShort` | Automatic | Автоматически |
+| `location.autoHint` | Least busy | Наименее загруженная |
 
-## `usage` — The 30-day usage trend under the traffic stats. *(1 missing)*
-
-| Key | English | Russian (Русский) |
-| --- | --- | --- |
-| `usage.show` | Show usage trend | Показать тенденцию использования |
-| `usage.title` | Usage (last 30 days) | Использование (за последние 30 дней) |
-| `usage.total` | {amount} used in the last 30 days | {amount} использовано за последние 30 дней |
-| `usage.unavailable` | Usage isn't available right now. | В настоящий момент эта функция недоступна. |
-| `usage.none` | No usage recorded yet. | Пока не зафиксировано ни одного случая использования. |
-| `usage.panelTitle` | Usage & validity | ⚠️ **MISSING** |
-
-## `regen` — The regenerate-subscription confirmation dialog. *(4 missing)*
+## `usage` — The 30-day usage trend under the traffic stats.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `regen.title` | Create a new key? | ⚠️ **MISSING** |
-| `regen.body` | For when your subscription URL itself is the problem - it stopped working everywhere, or you think someone else has it. Your current URL (ending …{suffix}) is replaced with a brand-new one, and the old one stops working right away. Connections already set up keep working for 24 hours, then the old key is deleted. | ⚠️ **MISSING** |
+| `usage.show` | Show usage trend | Показать график трафика |
+| `usage.title` | Usage (last 30 days) | Трафик (за последние 30 дней) |
+| `usage.total` | {amount} used in the last 30 days | За последние 30 дней использовано {amount} |
+| `usage.unavailable` | Usage isn't available right now. | Данные о трафике сейчас недоступны. |
+| `usage.none` | No usage recorded yet. | Данных о трафике пока нет. |
+| `usage.panelTitle` | Usage & validity | Трафик и срок действия |
+
+## `regen` — The regenerate-subscription confirmation dialog.
+
+| Key | English | Russian (Русский) |
+| --- | --- | --- |
+| `regen.title` | Create a new key? | Создать новый ключ? |
+| `regen.body` | For when your subscription URL itself is the problem - it stopped working everywhere, or you think someone else has it. Your current URL (ending …{suffix}) is replaced with a brand-new one, and the old one stops working right away. Connections already set up keep working for 24 hours, then the old key is deleted. | Это нужно, если проблема в самой ссылке подписки: она перестала работать везде или вы думаете, что она есть у кого-то ещё. Текущая ссылка (заканчивается на …{suffix}) будет заменена совершенно новой, а старая сразу перестанет работать. Уже настроенные подключения будут работать ещё 24 часа, затем старый ключ будет удалён. |
 | `regen.point1` | Your current key remains usable for the next 24 hours | Текущий ключ продолжит работать ближайшие 24 часа |
 | `regen.point2` | You'll need to re-import the new URL in each of your devices | Новую ссылку нужно будет заново импортировать на каждом устройстве |
-| `regen.pointDevices [countPlural=one]` | You currently have 1 connected device - it will need the new URL | Сейчас подключено 1 устройство - всем понадобится новая ссылка |
-| `regen.pointDevices [countPlural=other]` | You currently have {count} connected devices - they will all need the new URL | Сейчас подключено {count} устройств - всем понадобится новая ссылка |
-| `regen.confirm` | Create new key | ⚠️ **MISSING** |
-| `regen.working` | Creating… | Пересоздание… |
-| `regen.vsSwitch` | Just need a different server? Use "Switch server" instead - your URL stays the same and there is nothing to re-import. | ⚠️ **MISSING** |
+| `regen.pointDevices [countPlural=one]` | You currently have 1 connected device - it will need the new URL | Сейчас подключено {count} устройство: понадобится новая ссылка |
+| `regen.pointDevices [countPlural=other]` | You currently have {count} connected devices - they will all need the new URL | Сейчас подключено {count} устройства: всем понадобится новая ссылка |
+| `regen.confirm` | Create new key | Создать новый ключ |
+| `regen.working` | Creating… | Создание… |
+| `regen.vsSwitch` | Just need a different server? Use "Switch server" instead - your URL stays the same and there is nothing to re-import. | Нужен просто другой сервер? Нажмите «Сменить сервер»: ссылка останется прежней, и заново импортировать ничего не придётся. |
 
-## `switch` — The switch-backend confirmation dialog. *(4 missing)*
+## `switch` — The switch-backend confirmation dialog.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `switch.title` | Switch to {to}? | Перейти на {to}? |
-| `switch.body` | Your current {from} subscription is replaced with a new {to} one. | ⚠️ **MISSING** |
-| `switch.point1` | A new key is issued on the {to} backend | ⚠️ **MISSING** |
-| `switch.point2` | When switching into Privacy Mode, copy the new configuration from your account. Other backend switches keep your subscription link. | ⚠️ **MISSING** |
-| `switch.point3` | The old key keeps working for 24 hours while your apps refresh | ⚠️ **MISSING** |
+| `switch.body` | Your current {from} subscription is replaced with a new {to} one. | Ваша текущая подписка ({from}) будет заменена новой ({to}). |
+| `switch.point1` | A new key is issued on the {to} backend | Новый ключ будет создан для типа сервера «{to}» |
+| `switch.point2` | When switching into Privacy Mode, copy the new configuration from your account. Other backend switches keep your subscription link. | При переходе в режим приватности скопируйте новую конфигурацию из аккаунта. В остальных случаях при смене типа сервера ссылка подписки сохраняется. |
+| `switch.point3` | The old key keeps working for 24 hours while your apps refresh | Старый ключ будет работать ещё 24 часа, пока ваши приложения обновляются |
 | `switch.confirm` | Switch to {to} | Перейти на {to} |
 | `switch.working` | Switching… | Переход… |
 
-## `get` — The /get-account sign-up flow: create account (step 1) and create subscription (step 2). *(19 missing)*
+## `get` — The /get-account sign-up flow: create account (step 1) and create subscription (step 2).
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
@@ -415,47 +410,47 @@ review.
 | `get.progress.step2` | Save your number | Сохраните номер |
 | `get.progress.step3` | Get connected | Подключитесь |
 | `get.step1Title` | Create your account | Создайте аккаунт |
-| `get.chooseBackend` | Choose a connection type | Выберите тип сервера |
-| `get.backendAria` | Connection type | Тип сервера |
+| `get.chooseBackend` | Choose a connection type | Выберите тип подключения |
+| `get.backendAria` | Connection type | Тип подключения |
 | `get.backendMultiProtocol` | VLESS (Xray) | VLESS (Xray) |
 | `get.backendShadowsocks` | Shadowsocks via Outline | Shadowsocks через Outline |
 | `get.createAccount` | Create my account | Создать аккаунт |
-| `get.freeAccountNote` | Free accounts stay active as long as you use them; after {days} days of no use they pause until you sign back in. Limited to {devices}. No email or password. | ⚠️ **MISSING** |
-| `get.freeAccountNoteNoDevices` | Free accounts stay active as long as you use them; after {days} days of no use they pause until you sign back in. No email or password. | ⚠️ **MISSING** |
+| `get.freeAccountNote` | Free accounts stay active as long as you use them; after {days} days of no use they pause until you sign back in. Limited to {devices}. No email or password. | Бесплатный аккаунт активен, пока вы им пользуетесь. Если не пользоваться {days} дн., он приостановится до следующего входа. Лимит: {devices}. Без почты и пароля. |
+| `get.freeAccountNoteNoDevices` | Free accounts stay active as long as you use them; after {days} days of no use they pause until you sign back in. No email or password. | Бесплатный аккаунт активен, пока вы им пользуетесь. Если не пользоваться {days} дн., он приостановится до следующего входа. Без почты и пароля. |
 | `get.step3Title` | Get your key | Получите свой ключ |
-| `get.step3Intro` | Your key is what connects your app to the VPN. Create it, then add it to your app. | Ключ - это то, что связывает ваше приложение с VPN. Создайте его и добавьте в приложение. |
-| `get.manageHintPrefix` | Manage your key anytime from | Управляйте этой подпиской в любое время из |
+| `get.step3Intro` | Your key is what connects your app to the VPN. Create it, then add it to your app. | Ключ связывает ваше приложение с VPN. Создайте его и добавьте в приложение. |
+| `get.manageHintPrefix` | Manage your key anytime from | Управлять ключом можно в любое время из |
 | `get.manageLinkLabel` | your account | вашего аккаунта |
-| `get.subErrorSafePrefix` | Your account is safe. You can create your key later from | Ваш аккаунт в безопасности. Подписку можно создать позже из |
+| `get.subErrorSafePrefix` | Your account is safe. You can create your key later from | Ваш аккаунт в безопасности. Ключ можно создать позже из |
 | `get.subErrorSafeSuffix` | once a server is available. | когда сервер станет доступен. |
-| `get.createSubToastTitle` | Your key is ready | Подписка создана |
-| `get.createSubToastBody` | Copy the link into your VPN app, or scan the QR code. | Скопируйте ссылку в VPN-клиент или отсканируйте QR-код. |
+| `get.createSubToastTitle` | Your key is ready | Ваш ключ готов |
+| `get.createSubToastBody` | Next, install an app and add your key to it. | Теперь установите приложение и добавьте в него ключ. |
 | `get.createAccountFailedTitle` | Could not create account | Не удалось создать аккаунт |
-| `get.createSubFailedTitle` | Could not create your key | Не удалось создать подписку |
+| `get.createSubFailedTitle` | Could not create your key | Не удалось создать ключ |
 | `get.haveAccountPrefix` | Already have an account? | Уже есть аккаунт? |
-| `get.lostNumberHint` | Lost your account number before saving it? You can switch to a new one - | Потеряли номер аккаунта, не успев сохранить? Можно получить новый - |
+| `get.lostNumberHint` | Lost your account number before saving it? You can switch to a new one - | Потеряли номер аккаунта, не успев сохранить? Чтобы получить новый, |
 | `get.lostNumberLinkLabel` | change it from your account page | смените его на странице аккаунта |
 | `get.redeemTitle` | Got a gift code? | У вас есть подарочный код? |
-| `get.redeemBody` | Redeem it now to upgrade your new account instantly. | Активируйте сейчас, чтобы мгновенно обновить свою учетную запись. |
-| `get.createFreeSub` | Get my free key | ⚠️ **MISSING** |
-| `get.plansTitle` | What each plan includes | ⚠️ **MISSING** |
-| `get.plansSubtitle` | The free plan is yours already, and your key works either way. Membership is an optional upgrade that supports the network. | ⚠️ **MISSING** |
-| `get.spotlight.titleUnlimited` | No cap. Faster. More places to connect from. | ⚠️ **MISSING** |
-| `get.spotlight.title` | Faster, with more places to connect from. | ⚠️ **MISSING** |
-| `get.spotlight.bodyUnlimited` | No monthly cap, faster servers and more locations to choose from. Your payment also helps keep free accounts running. | ⚠️ **MISSING** |
-| `get.spotlight.body` | Faster servers and more locations to choose from. Your payment also helps keep free accounts running. | ⚠️ **MISSING** |
-| `get.spotlight.priceNote` | a month, paid ahead for the months you choose | ⚠️ **MISSING** |
-| `get.spotlight.unlimited` | Unlimited bandwidth | ⚠️ **MISSING** |
-| `get.spotlight.freeCompare` | Free accounts get {gb} GB a month | ⚠️ **MISSING** |
-| `get.spotlight.cta` | Get a membership | ⚠️ **MISSING** |
-| `get.spotlight.ctaNote` | The payment options open right here. | ⚠️ **MISSING** |
-| `get.nudge.titleCapped` | Your free key has {gb} GB a month. | ⚠️ **MISSING** |
-| `get.nudge.title` | Want more from FreeSocks? | ⚠️ **MISSING** |
-| `get.nudge.bodyUnlimited` | A membership is unlimited, faster, and lets you pick other locations. | ⚠️ **MISSING** |
-| `get.nudge.body` | A membership is faster and lets you pick other locations. | ⚠️ **MISSING** |
-| `get.nudge.cta` | See membership | ⚠️ **MISSING** |
+| `get.redeemBody` | Redeem it now to upgrade your new account instantly. | Активируйте его сейчас, и новый аккаунт сразу получит членство. |
+| `get.createFreeSub` | Get my free key | Получить бесплатный ключ |
+| `get.plansTitle` | What each plan includes | Что входит в каждый тариф |
+| `get.plansSubtitle` | The free plan is yours already, and your key works either way. Membership is an optional upgrade that supports the network. | Бесплатный тариф у вас уже есть, и ключ работает в любом случае. Членство оформляют по желанию: оно даёт больше и поддерживает сеть. |
+| `get.spotlight.titleUnlimited` | No cap. Faster. More places to connect from. | Без лимита. Быстрее. Больше локаций для подключения. |
+| `get.spotlight.title` | Faster, with more places to connect from. | Быстрее и с большим выбором локаций. |
+| `get.spotlight.bodyUnlimited` | No monthly cap, faster servers and more locations to choose from. Your payment also helps keep free accounts running. | Без месячного лимита, более быстрые серверы и больше локаций на выбор. Ваша оплата также помогает поддерживать бесплатные аккаунты. |
+| `get.spotlight.body` | Faster servers and more locations to choose from. Your payment also helps keep free accounts running. | Более быстрые серверы и больше локаций на выбор. Ваша оплата также помогает поддерживать бесплатные аккаунты. |
+| `get.spotlight.priceNote` | a month, paid ahead for the months you choose | в месяц, с оплатой вперёд за выбранное число месяцев |
+| `get.spotlight.unlimited` | Unlimited bandwidth | Безлимитный трафик |
+| `get.spotlight.freeCompare` | Free accounts get {gb} GB a month | В бесплатном аккаунте {gb} ГБ в месяц |
+| `get.spotlight.cta` | Get a membership | Оформить членство |
+| `get.spotlight.ctaNote` | The payment options open right here. | Способы оплаты откроются прямо здесь. |
+| `get.nudge.titleCapped` | Your free key has {gb} GB a month. | В вашем бесплатном ключе {gb} ГБ в месяц. |
+| `get.nudge.title` | Want more from FreeSocks? | Хотите от FreeSocks большего? |
+| `get.nudge.bodyUnlimited` | A membership is unlimited, faster, and lets you pick other locations. | С членством нет лимита трафика, скорость выше и можно выбирать другие локации. |
+| `get.nudge.body` | A membership is faster and lets you pick other locations. | С членством скорость выше и можно выбирать другие локации. |
+| `get.nudge.cta` | See membership | Подробнее о членстве |
 
-## `tiers` — The plan-comparison cards (Free vs Membership limits). *(5 missing)*
+## `tiers` — The plan-comparison cards (Free vs Membership limits).
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
@@ -464,89 +459,93 @@ review.
 | `tiers.yourTier` | Your plan | Ваш тариф |
 | `tiers.gbPerMonth` | {gb} GB / month | {gb} ГБ / месяц |
 | `tiers.upgradeCta` | Upgrade | Оформить |
-| `tiers.recommended` | Recommended | ⚠️ **MISSING** |
-| `tiers.feature.fasterSpeeds` | Faster speeds | ⚠️ **MISSING** |
-| `tiers.feature.alternateLocations` | Alternate locations | ⚠️ **MISSING** |
-| `tiers.feature.mirrors` | Mirror links if the main one is blocked | ⚠️ **MISSING** |
-| `tiers.feature.supportsFree` | Helps keep free accounts running | ⚠️ **MISSING** |
+| `tiers.recommended` | Recommended | Рекомендуем |
+| `tiers.feature.fasterSpeeds` | Faster speeds | Более высокая скорость |
+| `tiers.feature.alternateLocations` | Alternate locations | Другие локации на выбор |
+| `tiers.feature.mirrors` | Mirror links if the main one is blocked | Зеркальные ссылки, если основная заблокирована |
+| `tiers.feature.supportsFree` | Helps keep free accounts running | Помогает поддерживать бесплатные аккаунты |
+| `tiers.builtIn.freeName` | Free | Бесплатный |
+| `tiers.builtIn.freeBody` | Anonymous, captcha-gated access for users in censored regions | Анонимный доступ для жителей регионов с цензурой, нужна только проверка, что вы человек |
+| `tiers.builtIn.memberName` | FreeSocks Membership | Членство FreeSocks |
+| `tiers.builtIn.memberBody` | Unlimited bandwidth and devices for FreeSocks supporters | Безлимитный трафик и устройства для тех, кто поддерживает FreeSocks |
 
-## `impact` — The donation-impact panel: bandwidth donated, free users helped, charts. *(6 missing)*
+## `impact` — The donation-impact panel: bandwidth donated, free users helped, charts.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `impact.title` | Donations support Unredacted | Пожертвования поддерживают Unredacted |
-| `impact.body` | Unredacted is a US 501(c)(3) nonprofit. FreeSocks is one of the projects it runs. Donations fund the work. See what that work is on the Unredacted site. | Unredacted - американская некоммерческая организация 501(c)(3). FreeSocks - один из её проектов. Работа финансируется пожертвованиями. Подробности - на сайте Unredacted. |
+| `impact.body` | Unredacted is a US 501(c)(3) nonprofit. FreeSocks is one of the projects it runs. Donations fund the work. See what that work is on the Unredacted site. | Unredacted, американская некоммерческая организация 501(c)(3), ведёт несколько проектов, и FreeSocks один из них. Работа финансируется пожертвованиями. Подробнее о ней на сайте Unredacted. |
 | `impact.collectiveTitle` | Donation impact | Вклад пожертвований |
-| `impact.collectiveBody` | Donations made through FreeSocks raise every free user's bandwidth for at least {days} days from the day they're given. This is what the community's donations are doing right now. | Пожертвования, сделанные через FreeSocks, увеличивают месячный трафик каждого бесплатного пользователя в том месяце, в котором они сделаны. Вот что дают пожертвования сообщества прямо сейчас. |
-| `impact.bonusThisMonth` | GB on every free account now | ГБ добавлено в этом месяце |
+| `impact.collectiveBody` | Donations made through FreeSocks raise every free user's bandwidth for at least {days} days from the day they're given. This is what the community's donations are doing right now. | Пожертвования через FreeSocks увеличивают трафик каждого бесплатного пользователя минимум на {days} дн. со дня пожертвования. Вот что пожертвования сообщества дают прямо сейчас. |
+| `impact.bonusThisMonth` | GB on every free account now | ГБ сейчас на каждом бесплатном аккаунте |
 | `impact.bonusThisMonthDetail` | on top of every free account's monthly allowance | сверх месячной нормы каждого бесплатного аккаунта |
 | `impact.usersHelped` | free accounts reached | охвачено бесплатных аккаунтов |
 | `impact.usersHelpedDetail` | active free users whose allowance the bonus raises | активные бесплатные пользователи, чью норму увеличивает бонус |
-| `impact.dailyTitle` | Bandwidth added this month | ⚠️ **MISSING** |
-| `impact.dailyChartAria` | Bandwidth added to every free user by donations, day by day this month | ⚠️ **MISSING** |
+| `impact.dailyTitle` | Bandwidth added this month | Трафик, добавленный в этом месяце |
+| `impact.dailyChartAria` | Bandwidth added to every free user by donations, day by day this month | Трафик, который пожертвования добавили каждому бесплатному пользователю, по дням этого месяца |
 | `impact.yourContribution` | Your contribution | Ваш вклад |
 | `impact.yourGiven` | You've given {amount} | Вы пожертвовали {amount} |
 | `impact.yourGb` | That's about {gb} GB of extra bandwidth for free users | Это примерно {gb} ГБ дополнительного трафика для бесплатных пользователей |
-| `impact.yourCount [countPlural=one]` | across 1 donation | за 1 пожертвование |
-| `impact.yourCount [countPlural=other]` | across {count} donations | за {count} пожертвований |
-| `impact.empty` | No donations yet this month - the first one starts the counter. | В этом месяце пожертвований пока нет - первое запустит счётчик. |
-| `impact.externalNote` | This counter tracks donations made through FreeSocks - they're the ones that raise free users' bandwidth. | ⚠️ **MISSING** |
+| `impact.yourCount [countPlural=one]` | across 1 donation | за {count} пожертвование |
+| `impact.yourCount [countPlural=other]` | across {count} donations | за {count} пожертвования |
+| `impact.empty` | No donations yet this month - the first one starts the counter. | В этом месяце пожертвований пока нет. Первое запустит счётчик. |
+| `impact.externalNote` | This counter tracks donations made through FreeSocks - they're the ones that raise free users' bandwidth. | Этот счётчик учитывает пожертвования, сделанные через FreeSocks: именно они увеличивают трафик бесплатных пользователей. |
 | `impact.aboutUnredacted` | About Unredacted | Об Unredacted |
-| `impact.standaloneSubtitle` | FreeSocks is free for everyone, funded by donations. Give any amount to help keep it running - a donation also raises the bandwidth every free user gets. | ⚠️ **MISSING** |
-| `impact.giftsTitle` | Recent donations | ⚠️ **MISSING** |
-| `impact.giftActiveUntil` | Boosting free users until {date} | ⚠️ **MISSING** |
+| `impact.standaloneSubtitle` | FreeSocks is free for everyone, funded by donations. Give any amount to help keep it running - a donation also raises the bandwidth every free user gets. | FreeSocks бесплатен для всех и существует на пожертвования. Помочь ему работать можно любой суммой. Пожертвование также увеличивает трафик каждого бесплатного пользователя. |
+| `impact.giftsTitle` | Recent donations | Недавние пожертвования |
+| `impact.giftActiveUntil` | Boosting free users until {date} | Помогает бесплатным пользователям до {date} |
 
-## `donate` — The donation card + amount picker (donations add bandwidth for all free users). *(14 missing)*
+## `donate` — The donation card + amount picker (donations add bandwidth for all free users).
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `donate.addTitle` | Add a donation | Добавить пожертвование |
 | `donate.addSubtitle` | Chip in to help keep FreeSocks free for everyone. | Внесите вклад, чтобы FreeSocks оставался бесплатным для всех. |
 | `donate.standaloneTitle` | Donate to FreeSocks | Поддержать FreeSocks |
-| `donate.standaloneSubtitle` | FreeSocks is free for everyone, funded by donations. Give any amount - your gift raises every free user's bandwidth for the next {days} days. | ⚠️ **MISSING** |
+| `donate.standaloneSubtitle` | FreeSocks is free for everyone, funded by donations. Give any amount - your gift raises every free user's bandwidth for the next {days} days. | FreeSocks бесплатен для всех и существует на пожертвования. Подойдёт любая сумма: ваше пожертвование увеличит трафик каждого бесплатного пользователя на ближайшие {days} дн. |
 | `donate.amountLabel` | Amount | Сумма |
 | `donate.none` | No thanks | Нет, спасибо |
 | `donate.custom` | Custom | Своя сумма |
 | `donate.customPlaceholder` | Other amount | Другая сумма |
-| `donate.impact` | Adds about {gb} GB to every free user | Добавит примерно {gb} ГБ каждому бесплатному пользователю в этом месяце |
-| `donate.bonusActive` | Donations have added {gb} GB to every free user’s allowance right now. | Пожертвования этого месяца добавили {gb} ГБ к месячной норме каждого бесплатного пользователя. |
+| `donate.impact` | Adds about {gb} GB to every free user | Добавит примерно {gb} ГБ каждому бесплатному пользователю |
+| `donate.bonusActive` | Donations have added {gb} GB to every free user’s allowance right now. | Сейчас благодаря пожертвованиям к норме каждого бесплатного пользователя добавлено {gb} ГБ. |
 | `donate.minNote` | Minimum {amount} | Минимум {amount} |
 | `donate.give` | Donate {amount} | Пожертвовать {amount} |
 | `donate.giving` | Starting… | Начинаем… |
 | `donate.startFailed` | Couldn't start the donation | Не удалось начать пожертвование |
 | `donate.badge` | Donor | Донор |
 | `donate.badgeTooltip` | Thank you for supporting FreeSocks | Спасибо за поддержку FreeSocks |
-| `donate.thanksTitle` | You're a FreeSocks donor | Вы - донор FreeSocks |
-| `donate.thanksBody` | Thank you - your support helps keep FreeSocks free for everyone. | Спасибо - ваша поддержка помогает FreeSocks оставаться бесплатным для всех. |
-| `donate.pageTitle` | Donate | ⚠️ **MISSING** |
-| `donate.pageIntro` | FreeSocks is free for everyone, funded by donations. Every gift raises every free user's bandwidth for the next {days} days. | ⚠️ **MISSING** |
-| `donate.signInTitle` | Sign in and donate | ⚠️ **MISSING** |
-| `donate.signInBody` | Your gift is recorded on your account: you earn the donor badge and can see your giving history. | ⚠️ **MISSING** |
-| `donate.signInInstead` | Have an account? Sign in to donate instead | ⚠️ **MISSING** |
-| `donate.anonTitle` | Donate anonymously | ⚠️ **MISSING** |
-| `donate.anonBody` | No account needed. Your gift funds the shared bandwidth pool just the same - it simply is not recorded anywhere. | ⚠️ **MISSING** |
-| `donate.anonNote` | Anonymous donation: not linked to any account, so no donor badge or giving history. Keep your receipt from the payment page - it is your only record. | ⚠️ **MISSING** |
-| `donate.paidTitle` | Thank you! | ⚠️ **MISSING** |
-| `donate.paidBody` | Your donation is in. Every free user's bandwidth is raised for the next {days} days because of it. | ⚠️ **MISSING** |
-| `donate.orderFailedBody` | The payment did not complete - nothing was charged, or the payment page expired. You can try again below. | ⚠️ **MISSING** |
-| `donate.orderUnderpaidBody` | Your payment arrived, but short of the amount, often because an exchange took its withdrawal fee out of it. We will review it by hand. Thank you for giving. | ⚠️ **MISSING** |
-| `donate.unavailable` | Donations are not available right now. Please check back later. | ⚠️ **MISSING** |
+| `donate.thanksTitle` | You're a FreeSocks donor | Вы донор FreeSocks |
+| `donate.thanksBody` | Thank you - your support helps keep FreeSocks free for everyone. | Спасибо! Ваша поддержка помогает FreeSocks оставаться бесплатным для всех. |
+| `donate.pageTitle` | Donate | Пожертвовать |
+| `donate.pageIntro` | FreeSocks is free for everyone, funded by donations. Every gift raises every free user's bandwidth for the next {days} days. | FreeSocks бесплатен для всех и существует на пожертвования. Каждое пожертвование увеличивает трафик каждого бесплатного пользователя на ближайшие {days} дн. |
+| `donate.signInTitle` | Sign in and donate | Войти и пожертвовать |
+| `donate.signInBody` | Your gift is recorded on your account: you earn the donor badge and can see your giving history. | Пожертвование будет записано в вашем аккаунте: вы получите значок донора и сможете видеть историю пожертвований. |
+| `donate.signInInstead` | Have an account? Sign in to donate instead | Есть аккаунт? Войдите, чтобы пожертвовать из него |
+| `donate.anonTitle` | Donate anonymously | Пожертвовать анонимно |
+| `donate.anonBody` | No account needed. Your gift funds the shared bandwidth pool just the same - it simply is not recorded anywhere. | Аккаунт не нужен. Ваше пожертвование точно так же пополнит общий запас трафика, просто оно нигде не будет записано. |
+| `donate.anonNote` | Anonymous donation: not linked to any account, so no donor badge or giving history. Keep your receipt from the payment page - it is your only record. | Анонимное пожертвование не связано ни с одним аккаунтом, поэтому не будет ни значка донора, ни истории пожертвований. Сохраните квитанцию со страницы оплаты: это ваше единственное подтверждение. |
+| `donate.paidTitle` | Thank you! | Спасибо! |
+| `donate.paidBody` | Your donation is in. Every free user's bandwidth is raised for the next {days} days because of it. | Ваше пожертвование получено. Благодаря ему трафик каждого бесплатного пользователя увеличен на ближайшие {days} дн. |
+| `donate.orderFailedBody` | The payment did not complete - nothing was charged, or the payment page expired. You can try again below. | Платёж не завершён: деньги не списаны или срок действия страницы оплаты истёк. Ниже можно попробовать снова. |
+| `donate.orderUnderpaidBody` | Your payment arrived, but short of the amount, often because an exchange took its withdrawal fee out of it. We will review it by hand. Thank you for giving. | Ваш платёж пришёл, но сумма меньше нужной. Часто так бывает, когда биржа вычитает из неё комиссию за вывод. Мы проверим платёж вручную. Спасибо за пожертвование. |
+| `donate.unavailable` | Donations are not available right now. Please check back later. | Сейчас пожертвования недоступны. Пожалуйста, зайдите позже. |
 
 ## `referral` — Miscellaneous strings.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `referral.fieldLabel` | Referral code (optional) | Реферальный код (необязательно) |
-| `referral.fieldHint` | Have a code from a friend? You each get bonus membership days when you upgrade. | Есть код от друга? Каждый из вас получит бонусные дни членства, когда вы оформите его. |
+| `referral.fieldHint` | Have a code from a friend? You each get bonus membership days when you upgrade. | Есть код от друга? Когда вы оформите членство, каждый из вас получит бонусные дни. |
 | `referral.fieldPlaceholder` | FSR-XXXX-XXXX | FSR-XXXX-XXXX |
-| `referral.applied` | Referral applied — bonus days are yours when you upgrade. | Реферальный код применён - бонусные дни будут вашими при оформлении членства. |
+| `referral.applied` | Referral applied — bonus days are yours when you upgrade. | Реферальный код применён. Вы получите бонусные дни, когда оформите членство. |
 | `referral.cardTitle` | Referrals | Приглашения |
-| `referral.cardBody` | Share your link. When someone signs up with it and becomes a member, you each get bonus days — theirs right away, yours after {vestingDays} days. | Поделитесь своей ссылкой. Когда кто-то зарегистрируется по ней и станет членом, вы оба получите бонусные дни - он сразу, а вы через {vestingDays} дней. |
+| `referral.cardBody` | Share your link. When someone signs up with it and becomes a member, you each get bonus days — theirs right away, yours after {vestingDays} days. | Поделитесь своей ссылкой. Когда кто-то зарегистрируется по ней и станет участником, вы оба получите бонусные дни: новый участник сразу, а вы через {vestingDays} дн. |
 | `referral.copyLink` | Copy invite link | Копировать ссылку-приглашение |
 | `referral.codeLabel` | Your code | Ваш код |
 | `referral.statsInvited` | Signed up | Зарегистрировались |
-| `referral.statsConverted` | Became members | Стали членами |
-| `referral.statsPending` | Not yet members | Пока не члены |
+| `referral.statsConverted` | Became members | Стали участниками |
+| `referral.statsPending` | Not yet members | Пока не участники |
 | `referral.statsDays` | Bonus days earned | Заработано бонусных дней |
 
 ## `qr` — QR-code helper labels.
@@ -563,15 +562,16 @@ review.
 | `app.skipToContent` | Skip to content | Перейти к содержимому |
 | `app.notFound` | Not found | Страница не найдена |
 | `app.goHome` | Go home | На главную |
-| `app.adminLoadFailedTitle` | Couldn't load the admin console | Не удалось загрузить консоль администратора. |
+| `app.adminLoadFailedTitle` | Couldn't load the admin console | Не удалось загрузить консоль администратора |
 | `app.adminLoadFailedBody` | The network request for this section failed. Reload to retry. | Сетевой запрос к этому разделу не удался. Перезагрузите страницу, чтобы повторить попытку. |
+| `app.notifications` | Notifications | Уведомления |
 
-## `footer` — The site footer (nonprofit line, terms/privacy links). *(1 missing)*
+## `footer` — The site footer (nonprofit line, terms/privacy links).
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `footer.operatedPrefix` | Operated by | Управляется |
-| `footer.operatedSuffix` | , a US 501(c)(3) nonprofit |  - американской некоммерческой организацией 501(c)(3) |
+| `footer.operatedSuffix` | , a US 501(c)(3) nonprofit | , американской некоммерческой организацией 501(c)(3) |
 | `footer.viewSource` | View source | Исходный код |
 | `footer.terms` | Terms of Service | Условия использования |
 | `footer.privacy` | Privacy Policy | Политика конфиденциальности |
@@ -580,50 +580,50 @@ review.
 | `footer.socialMastodon` | FreeSocks on Mastodon | FreeSocks в Mastodon |
 | `footer.socialBluesky` | FreeSocks on Bluesky | FreeSocks в Bluesky |
 | `footer.support` | Support | Поддержка |
-| `footer.telegramShop` | Gift codes on Telegram | ⚠️ **MISSING** |
+| `footer.telegramShop` | Gift codes on Telegram | Подарочные коды в Telegram |
 
-## `renew` — Expiring/expired membership callouts and renewal prompts. *(4 missing)*
+## `renew` — Expiring/expired membership callouts and renewal prompts.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `renew.expiringTitle` | Your membership is expiring soon | Ваше членство скоро истекает |
 | `renew.expiredTitle` | Your membership has expired | Ваше членство истекло |
-| `renew.body` | FreeSocks is community-funded - donations keep it running. To renew your membership, donate or contact us for a membership code. | FreeSocks существует на пожертвования. Чтобы продлить членство, сделайте пожертвование или свяжитесь с нами для получения кода членства. |
-| `renew.renewBody` | Renew now to keep your membership. | ⚠️ **MISSING** |
-| `renew.renewBodyDonation` | Renew now to keep your membership. When you renew, you can also add an optional donation to help free users. | ⚠️ **MISSING** |
-| `renew.expiredRenewBody` | Renew to get your membership back. | ⚠️ **MISSING** |
-| `renew.expiredRenewBodyDonation` | Renew to get your membership back. When you renew, you can also add an optional donation to help free users. | ⚠️ **MISSING** |
+| `renew.body` | FreeSocks is community-funded - donations keep it running. To renew your membership, donate or contact us for a membership code. | FreeSocks живёт на средства сообщества и работает благодаря пожертвованиям. Чтобы продлить членство, сделайте пожертвование или напишите нам, чтобы получить код членства. |
+| `renew.renewBody` | Renew now to keep your membership. | Продлите сейчас, чтобы сохранить членство. |
+| `renew.renewBodyDonation` | Renew now to keep your membership. When you renew, you can also add an optional donation to help free users. | Продлите сейчас, чтобы сохранить членство. При продлении можно по желанию добавить пожертвование в помощь бесплатным пользователям. |
+| `renew.expiredRenewBody` | Renew to get your membership back. | Продлите, чтобы вернуть членство. |
+| `renew.expiredRenewBodyDonation` | Renew to get your membership back. When you renew, you can also add an optional donation to help free users. | Продлите, чтобы вернуть членство. При продлении можно по желанию добавить пожертвование в помощь бесплатным пользователям. |
 | `renew.donate` | Donate | Пожертвовать |
 | `renew.contact` | Contact us | Связаться с нами |
 | `renew.lapsedBody` | You're on the free tier now. Renew below to restore your membership. | Сейчас вы на бесплатном тарифе. Продлите ниже, чтобы восстановить членство. |
 | `renew.renewCta` | Renew membership | Продлить членство |
 
-## `upgrade` — The paid-membership purchase panel (payment method, duration, totals). *(5 missing)*
+## `upgrade` — The paid-membership purchase panel (payment method, duration, totals).
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `upgrade.title` | Upgrade to a FreeSocks membership | Оформить членство FreeSocks |
 | `upgrade.extendTitle` | Extend your membership | Продлить членство |
-| `upgrade.extendStacks` | Time you add stacks on top of your current end date. | ⚠️ **MISSING** |
-| `upgrade.subtitle` | Unlimited bandwidth and devices. Choose a length and how to pay. | Безлимитный трафик и устройства. Выберите срок и способ оплаты. |
+| `upgrade.extendStacks` | Time you add stacks on top of your current end date. | Добавленное время прибавится к текущей дате окончания. |
+| `upgrade.subtitle` | Unlimited bandwidth and devices. Choose a length and how to pay. | Безлимитный трафик и любое число устройств. Выберите срок и способ оплаты. |
 | `upgrade.subtitleNoDevices` | Unlimited bandwidth. Choose a length and how to pay. | Безлимитный трафик. Выберите срок и способ оплаты. |
 | `upgrade.compareBandwidth` | Bandwidth per month | Трафик в месяц |
 | `upgrade.compareDevices` | Devices | Устройства |
 | `upgrade.durationLabel` | Membership length | Срок членства |
-| `upgrade.cryptoMinNote` | Crypto payments start at {months} months - shorter terms fall below the network minimum. Pick another method for shorter terms. | Оплата криптовалютой - от {months} мес.; более короткие сроки ниже сетевого минимума. Для коротких сроков выберите другой способ. |
-| `upgrade.months [countPlural=one]` | 1 month | 1 мес. |
+| `upgrade.cryptoMinNote` | Crypto payments start at {months} months - shorter terms fall below the network minimum. Pick another method for shorter terms. | Криптовалютой можно оплатить срок от {months} мес., более короткие сроки ниже минимума сети. Для коротких сроков выберите другой способ. |
+| `upgrade.months [countPlural=one]` | 1 month | {count} мес. |
 | `upgrade.months [countPlural=other]` | {count} months | {count} мес. |
 | `upgrade.perMonth` | {price}/mo | {price}/мес |
 | `upgrade.fromPerMonth` | From {price}/month | От {price}/мес |
-| `upgrade.benefitsShort` | Unlimited bandwidth and devices | Безлимитный трафик и устройства |
+| `upgrade.benefitsShort` | Unlimited bandwidth and devices | Безлимитный трафик и любое число устройств |
 | `upgrade.benefitsShortNoDevices` | Unlimited bandwidth | Безлимитный трафик |
 | `upgrade.save` | save {pct}% | скидка {pct}% |
 | `upgrade.methodLabel` | Payment method | Способ оплаты |
 | `upgrade.payNowpayments` | Cryptocurrency | Криптовалюта |
-| `upgrade.payNowpaymentsHint` | Bitcoin, Monero, Zcash & more | Bitcoin, Monero и другие |
-| `upgrade.payNowpaymentsBadge` | Private | Частный |
-| `upgrade.cryptoPrivacyNote` | No account, email, or card needed - pay privately. Monero and Zcash offer the most privacy. | Не требуется регистрация, электронная почта или банковская карта - оплата производится конфиденциально. Monero и Zcash обеспечивают максимальную конфиденциальность. |
-| `upgrade.exchangeFeeNote` | Paying from an exchange? Many take their withdrawal fee out of the amount they send. Add the fee so the full amount shown arrives. | ⚠️ **MISSING** |
+| `upgrade.payNowpaymentsHint` | Bitcoin, Monero, Zcash & more | Bitcoin, Monero, Zcash и другие |
+| `upgrade.payNowpaymentsBadge` | Private | Приватно |
+| `upgrade.cryptoPrivacyNote` | No account, email, or card needed - pay privately. Monero and Zcash offer the most privacy. | Платите приватно: аккаунт, почта и карта не нужны. Больше всего приватности дают Monero и Zcash. |
+| `upgrade.exchangeFeeNote` | Paying from an exchange? Many take their withdrawal fee out of the amount they send. Add the fee so the full amount shown arrives. | Платите с биржи? Многие биржи вычитают комиссию за вывод из отправляемой суммы. Добавьте комиссию, чтобы пришла вся указанная сумма. |
 | `upgrade.payBtcpay` | Bitcoin | Bitcoin |
 | `upgrade.payBtcpayHint` | On-chain or Lightning | Ончейн или Lightning |
 | `upgrade.payBtcpayBadge` | No intermediary | Без посредников |
@@ -635,89 +635,102 @@ review.
 | `upgrade.continue` | Continue to payment | Перейти к оплате |
 | `upgrade.starting` | Starting checkout… | Начинаем оплату… |
 | `upgrade.startFailed` | Could not start checkout | Не удалось начать оплату |
-| `upgrade.noStoreNote` | We never see your card or wallet, and store no payment details. | Мы никогда не храним вашу почту или платёжные данные. |
+| `upgrade.noStoreNote` | We never see your card or wallet, and store no payment details. | Мы не видим вашу карту или кошелёк и не храним платёжные данные. |
 | `upgrade.confirmingTitle` | Confirming your payment… | Подтверждаем оплату… |
-| `upgrade.confirmingBody` | Crypto can take a few minutes to confirm. You can leave this page - your membership activates automatically. | Подтверждение криптовалюты может занять несколько минут. Можете покинуть страницу - членство активируется автоматически. |
+| `upgrade.confirmingBody` | Crypto can take a few minutes to confirm. You can leave this page - your membership activates automatically. | Подтверждение криптовалюты может занять несколько минут. Можете покинуть страницу: членство активируется автоматически. |
 | `upgrade.paidTitle` | Membership active | Членство активно |
 | `upgrade.paidBody` | Thank you! Your membership is now active. | Спасибо! Ваше членство теперь активно. |
 | `upgrade.failedTitle` | Payment not completed | Оплата не завершена |
 | `upgrade.failedBody` | Your payment did not go through, or the checkout expired. You can try again. | Платёж не прошёл или срок оплаты истёк. Вы можете попробовать снова. |
-| `upgrade.underpaidTitle` | Your payment arrived short | ⚠️ **MISSING** |
-| `upgrade.underpaidBody` | We received less than the price, often because an exchange took its withdrawal fee out of the amount it sent. Your money is not lost: contact support and share your Support ID, and we will sort it out. | ⚠️ **MISSING** |
-| `upgrade.cardReachHint` | If the payment page doesn't load, connect with your free FreeSocks key first, then try again. | ⚠️ **MISSING** |
+| `upgrade.underpaidTitle` | Your payment arrived short | Пришла не вся сумма |
+| `upgrade.underpaidBody` | We received less than the price, often because an exchange took its withdrawal fee out of the amount it sent. Your money is not lost: contact support and share your Support ID, and we will sort it out. | Мы получили меньше, чем стоит заказ. Часто так бывает, когда биржа вычитает комиссию за вывод из отправленной суммы. Ваши деньги не потеряны: напишите в поддержку и укажите свой ID для поддержки, и мы во всём разберёмся. |
+| `upgrade.bankSlowNote` | Card is the fastest way to pay. Paying from a bank account can take a week or longer to clear, so please use a card if you can. | Быстрее всего оплатить картой. Платёж с банковского счёта может идти неделю или дольше, поэтому, если можете, платите картой. |
+| `upgrade.bankTitle` | Your payment is on its way | Ваш платёж в пути |
+| `upgrade.bankWait` | Bank payments are slow. They often take a week, and sometimes longer. Please be patient: you don't need to pay again, and you can close this page. | Банковские платежи идут медленно: часто неделю, а иногда и дольше. Пожалуйста, подождите. Платить ещё раз не нужно, и эту страницу можно закрыть. |
+| `upgrade.bankThenSelf` | Your membership time is added by itself once the payment clears. | Время членства добавится само, как только платёж пройдёт. |
+| `upgrade.bankThenGift` | Your gift codes appear on your account page once the payment clears. Check back every few days, because the codes are only shown there for two weeks. | Подарочные коды появятся на странице аккаунта, как только платёж пройдёт. Заглядывайте раз в несколько дней: коды показываются только там и только две недели. |
+| `upgrade.bankThenDonation` | Your donation is counted by itself once the payment clears. | Пожертвование зачтётся само, как только платёж пройдёт. |
+| `upgrade.bankVerify` | If you get an email asking you to confirm your bank account, please do it soon, or the payment will be canceled. | Если вам придёт письмо с просьбой подтвердить банковский счёт, сделайте это поскорее, иначе платёж будет отменён. |
+| `upgrade.cardReachHint` | If the payment page doesn't load, connect with your free FreeSocks key first, then try again. | Если страница оплаты не загружается, сначала подключитесь со своим бесплатным ключом FreeSocks, затем попробуйте снова. |
 
 ## `gift` — Gift membership codes: buying, revealing (show-once), and redeeming.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `gift.title` | Buy codes to share | Купите коды, чтобы поделиться ими. |
-| `gift.subtitle` | Purchase membership codes to give to friends or family. Each works on any account and never touches yours. | Приобретите промокоды, чтобы подарить их друзьям или родственникам. Каждый из них работает на любом аккаунте и не затрагивает ваш. |
+| `gift.title` | Buy codes to share | Купить коды, чтобы поделиться |
+| `gift.subtitle` | Purchase membership codes to give to friends or family. Each works on any account and never touches yours. | Купите коды членства в подарок друзьям или родственникам. Каждый подходит для любого аккаунта и не затрагивает ваш. |
 | `gift.quantityLabel` | How many | Сколько |
 | `gift.buy` | Buy codes | Купить коды |
-| `gift.starting` | Starting checkout… | Начало оформления заказа… |
-| `gift.startFailed` | Could not start checkout | Не удалось начать оформление заказа. |
-| `gift.boughtTitle` | Codes you've bought | Приобретенные вами коды |
-| `gift.boughtEmpty` | You haven't bought any codes yet. | Вы ещё не приобрели ни одного кода. |
-| `gift.statusAvailable` | Available | Доступный |
-| `gift.statusRedeemed` | Redeemed | Искупленный |
-| `gift.statusRevoked` | Revoked | Отменено |
-| `gift.redeemedOn` | Redeemed {date} | Искуплено {date} |
+| `gift.starting` | Starting checkout… | Начинаем оплату… |
+| `gift.startFailed` | Could not start checkout | Не удалось начать оплату |
+| `gift.boughtTitle` | Codes you've bought | Купленные вами коды |
+| `gift.boughtEmpty` | You haven't bought any codes yet. | Вы ещё не купили ни одного кода. |
+| `gift.statusAvailable` | Available | Доступен |
+| `gift.statusRedeemed` | Redeemed | Активирован |
+| `gift.statusRevoked` | Revoked | Отозван |
+| `gift.redeemedOn` | Redeemed {date} | Активирован {date} |
 | `gift.copyAll` | Copy all | Скопировать все |
-| `gift.reveal.title` | Save these codes now | Сохраните эти коды прямо сейчас. |
-| `gift.reveal.body` | Copy and share each code. For security we show them only once - afterwards you will see only a prefix. | Скопируйте и поделитесь каждым кодом. В целях безопасности мы показываем их только один раз - после этого вы будете видеть только префикс. |
-| `gift.reveal.ack` | I have saved these codes | Я сохранил эти коды. |
-| `gift.reveal.saved` | I've saved them | Я их сохранил. |
+| `gift.reveal.title` | Save these codes now | Сохраните эти коды сейчас |
+| `gift.reveal.body` | Copy and share each code. For security we show them only once - afterwards you will see only a prefix. | Скопируйте каждый код и поделитесь им. В целях безопасности мы показываем коды только один раз. Потом вы будете видеть только их начало. |
+| `gift.reveal.ack` | I have saved these codes | Эти коды сохранены |
+| `gift.reveal.saved` | I've saved them | Коды сохранены |
 | `gift.reveal.leaveWarning` | Your codes are still on screen. If you leave now without saving them, you will not be able to see them again. | Ваши коды по-прежнему отображаются на экране. Если вы сейчас уйдете, не сохранив их, вы больше не сможете их увидеть. |
 
-## `error` — API error messages shown to members. *(9 missing)*
+## `error` — API error messages shown to members.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `error.offline` | You appear to be offline. Check your connection and try again. | Похоже, вы офлайн. Проверьте подключение и повторите попытку. |
 | `error.rateLimited` | Too many attempts. Please wait a minute and try again. | Слишком много попыток. Подождите минуту и повторите. |
-| `error.backendUnavailable` | No VPN server is available right now. Your account is safe - try creating your key again in a few minutes. | Сейчас нет доступного прокси-сервера. Ваш аккаунт в безопасности - попробуйте создать ключ через несколько минут. |
-| `error.configUnavailable` | Your configuration cannot be shown right now. Your app keeps the one it has; try again in a few minutes. | ⚠️ **MISSING** |
+| `error.backendUnavailable` | No VPN server is available right now. Your account is safe - try creating your key again in a few minutes. | Сейчас нет доступного VPN-сервера. Ваш аккаунт в безопасности. Попробуйте создать ключ ещё раз через несколько минут. |
+| `error.configUnavailable` | Your configuration cannot be shown right now. Your app keeps the one it has; try again in a few minutes. | Сейчас не получается показать вашу конфигурацию. В приложении остаётся та, что уже есть. Попробуйте снова через несколько минут. |
 | `error.generic` | Something went wrong. Please try again. | Что-то пошло не так. Повторите попытку. |
 | `error.captchaFailed` | The human check failed. Please complete it and try again. | Проверка не пройдена. Завершите её и повторите попытку. |
 | `error.captchaUnconfigured` | The service is temporarily unavailable. Please try again in a few minutes. | Сервис временно недоступен. Пожалуйста, повторите попытку через несколько минут. |
-| `error.renderTitle` | Something went wrong | Что-то пошло не так. |
-| `error.renderBody` | The page failed to render. This is a bug in the app, and refreshing usually fixes it. If it keeps happening, please report it. | Страница не отобразилась. Это ошибка в приложении, и обычно её устраняют обновление страницы. Если это повторяется, пожалуйста, сообщите об этом. |
+| `error.renderTitle` | Something went wrong | Что-то пошло не так |
+| `error.renderBody` | The page failed to render. This is a bug in the app, and refreshing usually fixes it. If it keeps happening, please report it. | Страница не отобразилась. Это ошибка в приложении, и обычно помогает обновить страницу. Если она повторяется, пожалуйста, сообщите нам. |
 | `error.reloadPage` | Reload page | Перезагрузить страницу |
-| `error.tryAgain` | Try again | Попробуйте еще раз |
+| `error.tryAgain` | Try again | Попробовать снова |
 | `error.sessionExpired` | Your session has ended. Please sign in again. | Ваша сессия завершилась. Пожалуйста, войдите снова. |
-| `error.invalidAccountId` | That account number wasn't recognized. Check it and try again. | Номер счета не распознан. Проверьте его и попробуйте снова. |
+| `error.invalidAccountId` | That account number wasn't recognized. Check it and try again. | Номер аккаунта не распознан. Проверьте его и попробуйте снова. |
 | `error.codeInvalid` | That code can't be redeemed. Check it for typos and try again. | Этот код нельзя активировать. Проверьте его на наличие опечаток и попробуйте снова. |
-| `error.changeInProgress` | Another change is already in progress - try again in a moment. | Уже идёт очередное изменение - попробуйте ещё раз через мгновение. |
+| `error.changeInProgress` | Another change is already in progress - try again in a moment. | Уже выполняется другое изменение. Попробуйте снова чуть позже. |
 | `error.backendDisabled` | That option is currently unavailable. | В настоящее время эта опция недоступна. |
-| `error.noPeerTier` | Switching isn't available for your plan yet. | Смена тарифного плана пока недоступна. |
+| `error.noPeerTier` | Switching isn't available for your plan yet. | Для вашего тарифа переключение пока недоступно. |
 | `error.deviceNotFound` | That device is no longer on your account. | Это устройство больше не привязано к вашему аккаунту. |
 | `error.deviceUnsupported` | Your current server type doesn't support removing individual devices. | Ваш текущий тип сервера не поддерживает удаление отдельных устройств. |
-| `error.billing` | The payment service couldn't process this. Please try again later. | Платежная система не смогла обработать этот платеж. Пожалуйста, попробуйте позже. |
+| `error.billing` | The payment service couldn't process this. Please try again later. | Платёжный сервис не смог это обработать. Пожалуйста, попробуйте позже. |
 | `error.serverError` | The server had a problem handling this. Please try again in a few minutes. | Сервер столкнулся с проблемой при обработке этого запроса. Пожалуйста, попробуйте еще раз через несколько минут. |
 | `error.modeUnavailable` | Your current connection mode is no longer available. Switch to another mode first, then try again. | Ваш текущий режим подключения больше недоступен. Сначала переключитесь на другой режим, затем повторите. |
-| `error.noOtherServer` | There is no other server in this location right now. Please try again later. | ⚠️ **MISSING** |
-| `error.switchServerUnsupported` | Switching servers is not available for this key. | ⚠️ **MISSING** |
-| `error.coinMinimum` | This amount is below that coin's minimum. Pick another coin or a longer term. | ⚠️ **MISSING** |
-| `error.coinUnavailable` | That coin isn't available right now. Pick another one. | ⚠️ **MISSING** |
-| `error.locationMembersOnly` | That location is for members. Upgrade your membership to use it. | ⚠️ **MISSING** |
-| `error.locationSwitchMembership` | Changing your location is part of membership. | ⚠️ **MISSING** |
-| `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | ⚠️ **MISSING** |
-| `error.locationSame` | Your key is already in that location. | ⚠️ **MISSING** |
+| `error.noOtherServer` | There is no other server in this location right now. Please try again later. | Сейчас в этой локации нет другого сервера. Пожалуйста, попробуйте позже. |
+| `error.switchServerUnsupported` | Switching servers is not available for this key. | Для этого ключа нельзя сменить сервер. |
+| `error.coinMinimum` | This amount is below that coin's minimum. Pick another coin or a longer term. | Эта сумма меньше минимума для выбранной монеты. Выберите другую монету или более долгий срок. |
+| `error.coinUnavailable` | That coin isn't available right now. Pick another one. | Эта монета сейчас недоступна. Выберите другую. |
+| `error.locationMembersOnly` | That location is for members. Upgrade your membership to use it. | Эта локация для участников. Чтобы ею пользоваться, оформите членство. |
+| `error.locationSwitchMembership` | Changing your location is part of membership. | Смена локации входит в членство. |
+| `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | Сейчас эта локация не может принять ваш ключ. Пожалуйста, попробуйте позже. |
+| `error.locationSame` | Your key is already in that location. | Ваш ключ уже в этой локации. |
 | `error.accountDeletePaid` | This account has a paid membership. Reload the page and try again. | У этого аккаунта есть платное членство. Обновите страницу и попробуйте снова. |
+| `error.networkUnknown` | We couldn't read your network address. Try again later, or contact support. | Не удалось определить ваш сетевой адрес. Повторите попытку позже или обратитесь в поддержку. |
+| `error.signInAgain` | Sign in again to do this. | Чтобы сделать это, войдите снова. |
+| `error.alreadySignedIn` | You are already signed in. Sign out before creating another account. | Вы уже вошли. Выйдите, прежде чем создавать другой аккаунт. |
+| `error.noBetterLocation` | There is no better location for this key right now. | Сейчас для этого ключа нет более подходящей локации. |
+| `error.freeCapReached` | An account was already created from this network today. Sign in with your account number instead. | Сегодня из этой сети уже создавали аккаунт. Войдите по своему номеру аккаунта. |
+| `error.countryDayLimit` | You can change your country a few times a day. Try again later. | Страну можно менять только несколько раз в день. Повторите попытку позже. |
 
-## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(36 missing)*
+## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `setup.title` | Set up your VPN app | Настройте прокси-приложение |
-| `setup.mirrorNotReady` | Imports your main link for now: your mirror link for this app is still being set up. Check back in a few minutes. | ⚠️ **MISSING** |
-| `setup.xhttpOnly` | Only apps that work with XHTTP are shown. To use a different app, pick another connection mode. | ⚠️ **MISSING** |
-| `setup.hysteriaOnly` | Only apps we have checked with Hysteria are shown. To use a different app, pick another connection mode. | ⚠️ **MISSING** |
-| `setup.hysteriaNoApps` | No app we have checked with Hysteria runs on this platform yet. To connect this device, pick another connection mode. | ⚠️ **MISSING** |
-| `setup.noApps` | No recommended apps for this platform yet - use any compatible client and add your subscription manually. | Для этой платформы пока нет рекомендуемых приложений - используйте любой совместимый клиент и добавьте подписку вручную. |
+| `setup.title` | Set up your VPN app | Настройте VPN-приложение |
+| `setup.mirrorNotReady` | Imports your main link for now: your mirror link for this app is still being set up. Check back in a few minutes. | Пока импортируется основная ссылка: зеркальная ссылка для этого приложения ещё готовится. Загляните через несколько минут. |
+| `setup.xhttpOnly` | Only apps that work with XHTTP are shown. To use a different app, pick another connection mode. | Показаны только приложения, которые работают с XHTTP. Чтобы использовать другое приложение, выберите другой режим подключения. |
+| `setup.hysteriaOnly` | Only apps we have checked with Hysteria are shown. To use a different app, pick another connection mode. | Показаны только приложения, которые мы проверили с Hysteria. Чтобы использовать другое приложение, выберите другой режим подключения. |
+| `setup.hysteriaNoApps` | No app we have checked with Hysteria runs on this platform yet. To connect this device, pick another connection mode. | Для этой платформы пока нет приложений, которые мы проверили с Hysteria. Чтобы подключить это устройство, выберите другой режим подключения. |
+| `setup.noApps` | No recommended apps for this platform yet - use any compatible client and add your subscription manually. | Для этой платформы пока нет рекомендуемых приложений. Используйте любое совместимое приложение и добавьте подписку вручную. |
 | `setup.openSource` | Open source | Открытый код |
-| `setup.ipv6Works` | IPv6 ready | ⚠️ **MISSING** |
-| `setup.ipv4Only` | IPv4 only | ⚠️ **MISSING** |
+| `setup.ipv6Works` | IPv6 ready | Поддерживает IPv6 |
+| `setup.ipv4Only` | IPv4 only | Только IPv4 |
 | `setup.proprietary` | Proprietary | Проприетарное |
 | `setup.easeEasy` | Easy to use | Простое в использовании |
 | `setup.easeAdvanced` | Advanced | Для продвинутых |
@@ -727,339 +740,376 @@ review.
 | `setup.windows` | Windows | Windows |
 | `setup.desktop` | macOS / Linux | macOS / Linux |
 | `setup.step.import` | Open it, add a subscription / profile, and paste your link | Откройте его, добавьте подписку/профиль и вставьте свою ссылку |
-| `setup.step.importConfig` | Open it, choose to add servers manually, and enter the configuration shown below | Откройте программу, выберите добавление серверов вручную и введите приведенную ниже конфигурацию. |
+| `setup.step.importConfig` | Open it, choose to add servers manually, and enter the configuration shown below | Откройте его, выберите добавление серверов вручную и введите конфигурацию, показанную ниже |
 | `setup.noDeviceLimit` | no device limit | без ограничений по устройствам |
-| `setup.hwidNote` | On a device-limited plan, turn on "device identification" (HWID) in the app's settings so your device is recognized. | При использовании тарифного плана с ограниченным количеством устройств включите функцию "идентификации устройства" (HWID) в настройках приложения, чтобы ваше устройство было распознано. |
+| `setup.hwidNote` | On a device-limited plan, turn on "device identification" (HWID) in the app's settings so your device is recognized. | Если в вашем тарифе есть лимит устройств, включите в настройках приложения «идентификацию устройства» (HWID), чтобы ваше устройство распознавалось. |
 | `setup.linkKind.play` | Google Play | Google Play |
 | `setup.linkKind.appStore` | App Store | App Store |
 | `setup.clientDesc.hiddify` | The easiest all-round choice: one-tap import, a clean interface, and builds for every platform. | Самый простой универсальный выбор: импорт в одно нажатие, чистый интерфейс и сборки для всех платформ. |
-| `setup.clientDesc.karing` | Feature-rich and honors your plan's device limit. Slightly busier than Hiddify, but works well everywhere. | Богат функциями и соблюдает лимит устройств вашего плана. Чуть перегружен по сравнению с Hiddify, но хорошо работает везде. |
+| `setup.clientDesc.karing` | Feature-rich and honors your plan's device limit. Slightly busier than Hiddify, but works well everywhere. | Много функций, соблюдает лимит устройств вашего тарифа. Чуть перегружен по сравнению с Hiddify, но хорошо работает везде. |
 | `setup.clientDesc.anywhere` | A polished, easy client for Apple devices only: iPhone, iPad, Apple TV, and Mac. No Android, Windows, or Linux version. | Отточенный и простой клиент только для устройств Apple: iPhone, iPad, Apple TV и Mac. Версий для Android, Windows и Linux нет. |
-| `setup.clientDesc.singBox` | The reference app for the sing-box core. Powerful but minimal, so it's best if you are comfortable with technical settings. | Эталонное приложение на ядре sing-box. Мощное, но минималистичное - лучше подойдёт, если вы уверенно разбираетесь в технических настройках. |
+| `setup.clientDesc.singBox` | The reference app for the sing-box core. Powerful but minimal, so it's best if you are comfortable with technical settings. | Эталонное приложение на ядре sing-box. Мощное, но минималистичное, поэтому лучше подойдёт, если вы уверенно разбираетесь в технических настройках. |
 | `setup.clientDesc.v2rayng` | A long-standing, lightweight Android client with one-tap import. More utilitarian than Hiddify, but dependable. | Давно существующий лёгкий клиент для Android с импортом в одно нажатие. Более утилитарный, чем Hiddify, но надёжный. |
 | `setup.clientDesc.v2rayn` | A powerful desktop app for advanced users. Import is manual, and links using encryption "none" can need a manual tweak. Prefer Hiddify if that sounds fiddly. | Мощное настольное приложение для продвинутых пользователей. Импорт ручной, а ссылки с шифрованием "none" могут потребовать ручной правки. Если это звучит сложно, выберите Hiddify. |
-| `setup.clientDesc.clash` | Clash Verge, a popular desktop app with strong routing rules. Some versions reject VLESS subscription links; if yours won't import, use Hiddify or v2rayN instead. | Clash Verge - популярное настольное приложение с мощными правилами маршрутизации. Некоторые версии не принимают ссылки подписки VLESS; если импорт не срабатывает, используйте Hiddify или v2rayN. |
+| `setup.clientDesc.clash` | Clash Verge, a popular desktop app with strong routing rules. Some versions reject VLESS subscription links; if yours won't import, use Hiddify or v2rayN instead. | Популярное настольное приложение Clash Verge с мощными правилами маршрутизации. Некоторые версии не принимают ссылки подписки VLESS. Если импорт не срабатывает, используйте Hiddify или v2rayN. |
 | `setup.clientDesc.flclash` | A clean, cross-platform Clash-family app. Import by pasting your subscription link (no one-tap import). | Аккуратное кроссплатформенное приложение семейства Clash. Импорт вставкой ссылки подписки (импорта в одно нажатие нет). |
-| `setup.clientDesc.clashMetaForAndroid` | The Android app from the team behind the Clash (mihomo) core. Imports with one tap. | ⚠️ **MISSING** |
+| `setup.clientDesc.clashMetaForAndroid` | The Android app from the team behind the Clash (mihomo) core. Imports with one tap. | Приложение для Android от команды, которая создала ядро Clash (mihomo). Импорт в одно нажатие. |
 | `setup.clientDesc.mihomoParty` | A friendly desktop app for the Clash (mihomo) core. Paste your subscription link to import. | Дружелюбное настольное приложение на ядре Clash (mihomo). Вставьте ссылку подписки для импорта. |
-| `setup.clientDesc.throne` | An advanced desktop client that honors your plan's device limit, with solid Linux support. Expect manual setup. | Продвинутый настольный клиент, соблюдающий лимит устройств вашего плана, с хорошей поддержкой Linux. Настройка ручная. |
+| `setup.clientDesc.throne` | An advanced desktop client that honors your plan's device limit, with solid Linux support. Expect manual setup. | Продвинутый настольный клиент, соблюдающий лимит устройств вашего тарифа, с хорошей поддержкой Linux. Настройка ручная. |
 | `setup.clientDesc.shadowrocket` | A paid, closed-source iOS app that is popular and reliable. Worth using if you already own it; the open-source apps above do the same job for free. | Платное приложение для iOS с закрытым кодом, популярное и надёжное. Имеет смысл, если оно у вас уже есть; приложения с открытым кодом выше делают то же самое бесплатно. |
 | `setup.clientDesc.outline` | The simplest experience there is: paste your access key and connect. Only works with Outline (Shadowsocks) access keys. | Максимально простой вариант: вставьте ключ доступа и подключитесь. Работает только с ключами доступа Outline (Shadowsocks). |
-| `setup.notRecommended.title` | Not recommended | ⚠️ **MISSING** |
-| `setup.notRecommended.intro` | These apps don't pick up our new servers on their own. After we change servers they stop connecting until you refresh them. | ⚠️ **MISSING** |
-| `setup.notRecommended.refreshOffTitle` | Work after you change one setting | ⚠️ **MISSING** |
-| `setup.notRecommended.refreshOffBody` | Turn on automatic subscription updates in the app's settings. Then it works like the apps above. | ⚠️ **MISSING** |
-| `setup.notRecommended.manualOnlyTitle` | Need a manual refresh | ⚠️ **MISSING** |
-| `setup.notRecommended.manualOnlyBody` | When it stops connecting, open the app and refresh your subscription. | ⚠️ **MISSING** |
-| `setup.notRecommended.unverifiedTitle` | Not checked yet | ⚠️ **MISSING** |
-| `setup.notRecommended.unverifiedBody` | We haven't confirmed it picks up new servers on its own. When it stops connecting, refresh your subscription in the app. | ⚠️ **MISSING** |
-| `setup.notRecommended.noneRecommended` | None of the apps for this device update your key by themselves. You can still use one: read its note below. | ⚠️ **MISSING** |
-| `setup.pick.intro` | Install one of these apps, then add your key to it. They all pick up our new servers on their own, so you stay connected. | ⚠️ **MISSING** |
-| `setup.pick.ourPick` | Our pick for {platform} | ⚠️ **MISSING** |
-| `setup.pick.installApp` | Install {app} | ⚠️ **MISSING** |
-| `setup.pick.installFrom` | Get it on {store} | ⚠️ **MISSING** |
-| `setup.pick.addKey` | Add your key | ⚠️ **MISSING** |
-| `setup.pick.addTo` | Add to {app} | ⚠️ **MISSING** |
-| `setup.pick.pasteHint` | Open the app, add a subscription and paste your key. | ⚠️ **MISSING** |
-| `setup.pick.copyKey` | Copy key | ⚠️ **MISSING** |
-| `setup.pick.keyCopied` | Copied | ⚠️ **MISSING** |
-| `setup.pick.showQr` | Show QR code | ⚠️ **MISSING** |
-| `setup.pick.hideQr` | Hide QR code | ⚠️ **MISSING** |
-| `setup.pick.qrHint` | Scan with the phone you want to set up. It opens {app} and adds your key. | ⚠️ **MISSING** |
-| `setup.pick.connect` | Open {app} and tap Connect | ⚠️ **MISSING** |
-| `setup.pick.about` | About {app} | ⚠️ **MISSING** |
-| `setup.pick.otherApps` | Other apps that work | ⚠️ **MISSING** |
-| `setup.pick.noDeviceId` | This app doesn't identify your device, so each launch can use up one of your device slots. | ⚠️ **MISSING** |
-| `setup.pick.installGithub` | Download from GitHub | ⚠️ **MISSING** |
-| `setup.pick.installApk` | Download the app | ⚠️ **MISSING** |
-| `setup.pick.installWebsite` | Go to the download page | ⚠️ **MISSING** |
-| `setup.pick.introRawConfig` | Install one of these apps, then add the configuration from this page to it. | ⚠️ **MISSING** |
+| `setup.notRecommended.title` | Not recommended | Не рекомендуем |
+| `setup.notRecommended.intro` | These apps don't pick up our new servers on their own. After we change servers they stop connecting until you refresh them. | Эти приложения сами не узнают о наших новых серверах. Когда мы меняем серверы, они перестают подключаться, пока вы их не обновите. |
+| `setup.notRecommended.refreshOffTitle` | Need an update from you | Нужно обновлять вам |
+| `setup.notRecommended.refreshOffBody` | When one of these stops connecting, update your key in the app, then disconnect and connect again. | Если одно из них перестало подключаться, обновите ключ в приложении, затем отключитесь и подключитесь снова. |
+| `setup.notRecommended.manualOnlyTitle` | Need a manual refresh | Нужно обновлять вручную |
+| `setup.notRecommended.manualOnlyBody` | When it stops connecting, open the app and refresh your subscription. | Если приложение перестало подключаться, откройте его и обновите подписку. |
+| `setup.notRecommended.unverifiedTitle` | Not checked yet | Ещё не проверено |
+| `setup.notRecommended.unverifiedBody` | We haven't confirmed it picks up new servers on its own. When it stops connecting, refresh your subscription in the app. | Мы пока не убедились, что оно само узнаёт о новых серверах. Если оно перестало подключаться, обновите подписку в приложении. |
+| `setup.notRecommended.noneRecommended` | None of the apps for this device update your key by themselves. You can still use one: read its note below. | Ни одно приложение для этого устройства не обновляет ключ само. Пользоваться ими всё равно можно: прочитайте примечание под приложением ниже. |
+| `setup.fixSteps.hiddify` | Stopped connecting? Open Hiddify and tap the round arrow next to FreeSocks. | Перестало подключаться? Откройте Hiddify и нажмите круглую стрелку рядом с FreeSocks. |
+| `setup.fixSteps.singBox` | Stopped connecting? In sing-box, tap the square button to stop. Under Profiles, tap the round arrow, then tap the play button. | Перестало подключаться? В sing-box нажмите квадратную кнопку, чтобы остановить. В разделе «Профили» нажмите круглую стрелку, затем кнопку запуска. |
+| `setup.fixSteps.clashMetaForAndroid` | Stopped connecting? Tap Running to stop. Open Profile and tap the round arrows at the top. Go back and tap Tap to start. | Перестало подключаться? Нажмите «Запущен», чтобы остановить. Откройте «Профиль» и нажмите круглые стрелки вверху. Вернитесь назад и нажмите «Нажмите для запуска». |
+| `setup.fixSteps.flclash` | Stopped connecting? Tap the power button to stop. Tap the round arrow next to Profile, then tap the power button again. | Перестало подключаться? Нажмите кнопку питания, чтобы остановить. Нажмите круглую стрелку рядом с «Профиль», затем снова кнопку питания. |
+| `setup.fixSteps.karing` | Stopped connecting? Open My Profiles and tap the cloud next to the date. Go back, tap the shield to disconnect, then tap it again. | Перестало подключаться? Откройте «Профили» и нажмите облако рядом с датой. Вернитесь назад, нажмите щит, чтобы отключиться, затем нажмите его ещё раз. |
+| `setup.fixSteps.outline` | Stopped connecting? Tap Disconnect, then Connect. | Перестало подключаться? Нажмите «Отключить», затем «Подключить». |
+| `setup.fixSteps.v2rayng` | Stopped connecting? Open v2rayNG and tap the round arrow next to FreeSocks. Then tap the square button to stop, and tap it again to start. | Перестало подключаться? Откройте v2rayNG и нажмите круглую стрелку рядом с FreeSocks. Затем нажмите квадратную кнопку, чтобы остановить, и ещё раз, чтобы запустить. |
+| `setup.fixSteps.v2rayn` | Stopped connecting? In v2rayN, open Subscription Group and choose Update subscriptions without proxy. | Перестало подключаться? В v2rayN откройте «Группа подписки» и выберите «Обновить все подписки без прокси». |
+| `setup.autoUpdate.v2rayn` | To let v2rayN update by itself, open Subscription Group, then Subscription group settings. Click your key, choose Edit, and type 60 next to Automatic update interval (minutes). | Чтобы v2rayN обновлялся сам, откройте «Группа подписки», затем «Настройки групп подписки». Щёлкните свой ключ, выберите «Редактировать» и введите 60 рядом с «Интервал автоматического обновления в минутах». |
+| `setup.pick.intro` | Install one of these apps, then add your key to it. If it stops connecting, disconnect, update your key in the app, then connect again. | Установите одно из этих приложений и добавьте в него ключ. Если оно перестанет подключаться, отключитесь, обновите ключ в приложении и подключитесь снова. |
+| `setup.pick.ourPick` | Our pick for {platform} | Наш выбор для {platform} |
+| `setup.pick.installApp` | Install {app} | Установите {app} |
+| `setup.pick.installFrom` | Get it on {store} | Скачать в {store} |
+| `setup.pick.addKey` | Add your key | Добавьте ключ |
+| `setup.pick.addTo` | Add to {app} | Добавить в {app} |
+| `setup.pick.pasteHint` | Open the app, add a subscription and paste your key. | Откройте приложение, добавьте подписку и вставьте ключ. |
+| `setup.pick.pasteHintV2rayn` | Click inside the v2rayN window and press Ctrl+V. Then open Subscription Group and choose Update subscriptions without proxy. Click your server and press Enter. | Щёлкните внутри окна v2rayN и нажмите Ctrl+V. Затем откройте «Группа подписки» и выберите «Обновить все подписки без прокси». Щёлкните свой сервер и нажмите Enter. |
+| `setup.pick.copyKey` | Copy key | Копировать ключ |
+| `setup.pick.keyCopied` | Copied | Скопировано |
+| `setup.pick.showQr` | Show QR code | Показать QR-код |
+| `setup.pick.hideQr` | Hide QR code | Скрыть QR-код |
+| `setup.pick.qrHint` | Scan with the phone you want to set up. It opens {app} and adds your key. | Отсканируйте код телефоном, который хотите настроить. Откроется {app}, и ключ добавится. |
+| `setup.pick.connect` | Open {app} and tap Connect | Откройте {app} и нажмите «Подключить» |
+| `setup.pick.about` | About {app} | О приложении {app} |
+| `setup.pick.otherApps` | Other apps that work | Другие подходящие приложения |
+| `setup.pick.noDeviceId` | This app doesn't identify your device, so each launch can use up one of your device slots. | Это приложение не сообщает, какое у вас устройство, поэтому каждый запуск может занимать ещё одно место в лимите устройств. |
+| `setup.pick.installBlocked` | Doesn't open for you? | Не открывается? |
+| `setup.pick.installGithub` | Download from GitHub | Скачать с GitHub |
+| `setup.pick.installApk` | Download the app | Скачать приложение |
+| `setup.pick.installWebsite` | Go to the download page | Перейти на страницу загрузки |
+| `setup.pick.introRawConfig` | Install one of these apps, then add the configuration from this page to it. | Установите одно из этих приложений и добавьте в него конфигурацию с этой страницы. |
+| `setup.store.tryOther` | Not in your App Store? Try one of the other apps below. | Нет в вашем App Store? Попробуйте одно из других приложений ниже. |
+| `setup.store.noneTitle` | Get the app from another country's App Store | Установите приложение из App Store другой страны |
+| `setup.store.noneBody` | The App Store in {country} doesn't have these apps, but App Stores in other countries do. You can install one with a second Apple Account. An Android phone or a computer doesn't need one: pick it above. | В App Store вашей страны ({country}) этих приложений нет, но они есть в App Store других стран. Приложение можно установить со вторым Аккаунтом Apple. Для телефона на Android или компьютера он не нужен: выберите это устройство выше. |
+| `setup.store.howTitle` | Show me how | Показать, как это сделать |
+| `setup.store.howCreate` | Create a second Apple Account and choose another country for it: | Создайте второй Аккаунт Apple и выберите для него другую страну: |
+| `setup.store.howKeepMain` | Leave the country of your main account as it is, because it can be hard to change back. | Не меняйте страну основного аккаунта: вернуть её обратно бывает трудно. |
+| `setup.store.howSignIn` | On your iPhone or iPad, open Settings, tap your name, then Media & Purchases, and sign out there. Then sign in to the App Store with the second account. Your iCloud stays on your main account. | На iPhone или iPad откройте «Настройки», нажмите своё имя, затем «Контент и покупки» и выйдите там из аккаунта. После этого войдите в App Store со вторым аккаунтом. iCloud останется на основном аккаунте. |
+| `setup.store.howInstall` | Install the app with the steps below. To update it later, sign in to the App Store with the second account again. | Установите приложение по шагам ниже. Чтобы обновить его позже, снова войдите в App Store со вторым аккаунтом. |
+| `setup.store.howWarning` | Only use an account you made yourself. Someone who shares or sells an account can take it back, and can lock your phone if you use it for iCloud. | Используйте только тот аккаунт, который создали сами. Тот, кто делится аккаунтом или продаёт его, может забрать его обратно, а если вы используете этот аккаунт для iCloud, может заблокировать ваш телефон. |
+| `setup.store.haveOne` | Already have {apps}? Find it below and start at step 2. | Уже установлено одно из приложений ({apps})? Найдите его ниже и начните с шага 2. |
+| `setup.store.missingTitle` | Not in the App Store in {country} | Нет в App Store этой страны: {country} |
+| `setup.store.missingBody` | Already have one? Open it here and start at step 2. To install one, you need an Apple Account from another country. | Уже установили одно из них? Откройте его здесь и начните с шага 2. Чтобы установить приложение, нужен Аккаунт Apple другой страны. |
 
-## `mirror` — The "trouble connecting? try a mirror" fallback flow. *(13 missing)*
+## `mirror` — The "trouble connecting? try a mirror" fallback flow.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `mirror.disclosure` | Trouble connecting? | Проблемы с подключением? |
-| `mirror.explainer` | If your normal subscription link won't connect where you are, add a mirror link below. It serves the same key from a different host that may not be blocked. | Если обычная ссылка-подписка не подключается в вашем регионе, добавьте зеркальную ссылку ниже. Она отдаёт тот же ключ с другого хоста, который может быть не заблокирован. |
-| `mirror.unavailable` | Mirrors aren't available on this deployment right now - there are no mirror links to add. | Зеркала сейчас недоступны на этом развёртывании — зеркальные ссылки добавить нельзя. |
+| `mirror.explainer` | If your normal subscription link won't connect where you are, add a mirror link below. It serves the same key from a different host that may not be blocked. | Если обычная ссылка подписки не подключается там, где вы находитесь, добавьте зеркальную ссылку ниже. Она отдаёт тот же ключ с другого хоста, который может быть не заблокирован. |
+| `mirror.unavailable` | Mirrors aren't available on this deployment right now - there are no mirror links to add. | Зеркала сейчас недоступны на этом сервисе, поэтому добавить зеркальную ссылку нельзя. |
 | `mirror.addedLabel` | Your mirror links | Ваши зеркальные ссылки |
-| `mirror.addYoursHint` | Add the link for your app as an extra subscription, then try connecting. | ⚠️ **MISSING** |
-| `mirror.formatMost` | For most apps | ⚠️ **MISSING** |
-| `mirror.formatFor` | For {apps} | ⚠️ **MISSING** |
+| `mirror.addYoursHint` | Add the link for your app as an extra subscription, then try connecting. | Добавьте ссылку для своего приложения как дополнительную подписку, затем попробуйте подключиться. |
+| `mirror.formatMost` | For most apps | Для большинства приложений |
+| `mirror.formatFor` | For {apps} | Для {apps} |
 | `mirror.regionLabel` | Your region | Ваш регион |
 | `mirror.regionGlobal` | Global (any region) | Глобально (любой регион) |
-| `mirror.regionNotStored` | Used only to pick a nearby mirror - it isn't stored. | Используется только для выбора ближайшего зеркала - не сохраняется. |
+| `mirror.regionNotStored` | Used only to pick a nearby mirror - it isn't stored. | Используется только для выбора ближайшего зеркала и не сохраняется. |
 | `mirror.getButton` | Get a mirror link | Получить зеркальную ссылку |
 | `mirror.tryAnother` | Try another mirror | Попробовать другое зеркало |
 | `mirror.working` | Working… | Выполняется… |
 | `mirror.capped` | You've added the maximum number of mirrors. | Вы добавили максимальное число зеркал. |
 | `mirror.exhausted` | No more mirrors are available for your region right now. | Сейчас для вашего региона больше нет доступных зеркал. |
 | `mirror.noSubscription` | Create your key first, then you can add a mirror. | Сначала создайте ключ, затем можно добавить зеркало. |
-| `mirror.failed` | Couldn't add a mirror just now. Please try again in a minute. | ⚠️ **MISSING** |
+| `mirror.failed` | Couldn't add a mirror just now. Please try again in a minute. | Сейчас не удалось добавить зеркало. Пожалуйста, попробуйте через минуту. |
 | `mirror.removeAll` | Remove all mirrors | Удалить все зеркала |
 | `mirror.errorToast` | Couldn't add a mirror | Не удалось добавить зеркало |
 | `mirror.removedToast` | Mirrors removed | Зеркала удалены |
-| `mirror.quickLabel` | First, try moving servers | ⚠️ **MISSING** |
-| `mirror.quickHint` | A blocked or overloaded server is the most common cause. Switching keeps your link the same; picking a new location creates a new key. | ⚠️ **MISSING** |
-| `mirror.pickLocation` | Pick a different location | ⚠️ **MISSING** |
-| `mirror.countryHelp` | A mirror link is a fixed copy of your settings, so it can't tell where you are. Tell us, and we'll set it up for that country. | ⚠️ **MISSING** |
-| `mirror.setFor` | Your mirror links are set up for {country}. | ⚠️ **MISSING** |
-| `mirror.setForNone` | Your mirror links aren't set up for any country. | ⚠️ **MISSING** |
-| `mirror.notSetPrompt` | Your mirror links aren't set up for a country. Pick yours so they work better there. | ⚠️ **MISSING** |
-| `mirror.willUpdate` | Your mirror links will update in a few minutes. Your app picks it up at its next refresh. | ⚠️ **MISSING** |
-| `mirror.saveCountry` | Save | ⚠️ **MISSING** |
+| `mirror.quickLabel` | First, try moving servers | Сначала попробуйте сменить сервер |
+| `mirror.quickHint` | A blocked or overloaded server is the most common cause. Switching keeps your link the same; picking a new location creates a new key. | Самая частая причина: сервер заблокирован или перегружен. При смене сервера ссылка остаётся прежней, а при выборе новой локации создаётся новый ключ. |
+| `mirror.pickLocation` | Pick a different location | Выбрать другую локацию |
+| `mirror.countryHelp` | A mirror link is a fixed copy of your settings, so it can't tell where you are. Tell us, and we'll set it up for that country. | Зеркальная ссылка содержит неизменную копию ваших настроек, поэтому не может определить, где вы находитесь. Укажите страну, и мы настроим ссылку для неё. |
+| `mirror.setFor` | Your mirror links are set up for {country}. | Ваши зеркальные ссылки настроены для этой страны: {country}. |
+| `mirror.setForNone` | Your mirror links aren't set up for any country. | Ваши зеркальные ссылки не настроены ни для какой страны. |
+| `mirror.notSetPrompt` | Your mirror links aren't set up for a country. Pick yours so they work better there. | Ваши зеркальные ссылки не настроены для конкретной страны. Выберите свою, чтобы они лучше там работали. |
+| `mirror.willUpdate` | Your mirror links will update in a few minutes. Your app picks it up at its next refresh. | Зеркальные ссылки обновятся через несколько минут. Приложение получит изменения при следующем обновлении. |
+| `mirror.saveCountry` | Save | Сохранить |
+| `mirror.modeLabel` | Try another way to connect | Попробуйте другой способ подключения |
+| `mirror.modeHint` | It reaches our servers in a different way, so it can work where yours is blocked. Your link stays the same. | Он связывается с нашими серверами иначе, поэтому может работать там, где ваш заблокирован. Ссылка останется прежней. |
+| `mirror.modeHintRaw` | It reaches our servers in a different way, so it can work where yours is blocked. After you switch, you add a link to your app. | Он связывается с нашими серверами иначе, поэтому может работать там, где ваш заблокирован. После переключения нужно будет добавить ссылку в приложение. |
+| `mirror.modeAction` | Switch to {mode} | Переключиться на «{mode}» |
 
-## `mirrorSuggest` — Miscellaneous strings. *(11 missing)*
+## `mirrorSuggest` — Miscellaneous strings.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `mirrorSuggest.title` | The main link may be blocked in {country} | ⚠️ **MISSING** |
-| `mirrorSuggest.body` | Your app fetches your key from our main website, and networks in {country} often block it. A mirror link serves the same key from a different host that is harder to block. | ⚠️ **MISSING** |
-| `mirrorSuggest.recommend` | We recommend adding a mirror link to your app instead of the main link. | ⚠️ **MISSING** |
-| `mirrorSuggest.create` | Create a mirror link | ⚠️ **MISSING** |
-| `mirrorSuggest.chooseLabel` | Which link should your app use? | ⚠️ **MISSING** |
-| `mirrorSuggest.optionMirror` | Mirror link | ⚠️ **MISSING** |
-| `mirrorSuggest.optionMirrorHint` | Served from another host, harder to block. | ⚠️ **MISSING** |
-| `mirrorSuggest.optionMain` | Main link | ⚠️ **MISSING** |
-| `mirrorSuggest.optionMainHint` | Served from our main website. | ⚠️ **MISSING** |
-| `mirrorSuggest.recommended` | Recommended | ⚠️ **MISSING** |
-| `mirrorSuggest.chooseHint` | Copy, download, the QR code and the app buttons below use the link you pick. Clash and sing-box apps read the mirror in their own format: use the link under each one below. | ⚠️ **MISSING** |
+| `mirrorSuggest.title` | The main link may be blocked in {country} | Основная ссылка может быть заблокирована в этой стране: {country} |
+| `mirrorSuggest.body` | Your app fetches your key from our main website, and networks in {country} often block it. A mirror link serves the same key from a different host that is harder to block. | Приложение получает ваш ключ с нашего основного сайта, а сети в вашей стране ({country}) часто его блокируют. Зеркальная ссылка отдаёт тот же ключ с другого хоста, который труднее заблокировать. |
+| `mirrorSuggest.recommend` | We recommend adding a mirror link to your app instead of the main link. | Рекомендуем добавить в приложение зеркальную ссылку вместо основной. |
+| `mirrorSuggest.create` | Create a mirror link | Создать зеркальную ссылку |
+| `mirrorSuggest.chooseLabel` | Which link should your app use? | Какую ссылку использовать в приложении? |
+| `mirrorSuggest.optionMirror` | Mirror link | Зеркальная ссылка |
+| `mirrorSuggest.optionMirrorHint` | Served from another host, harder to block. | С другого хоста, труднее заблокировать. |
+| `mirrorSuggest.optionMain` | Main link | Основная ссылка |
+| `mirrorSuggest.optionMainHint` | Served from our main website. | С нашего основного сайта. |
+| `mirrorSuggest.recommended` | Recommended | Рекомендуем |
+| `mirrorSuggest.chooseHint` | Copy, download, the QR code and the app buttons below use the link you pick. Clash and sing-box apps read the mirror in their own format: use the link under each one below. | Копирование, скачивание, QR-код и кнопки приложений ниже используют выбранную ссылку. Приложения Clash и sing-box читают зеркало в собственном формате: берите ссылку под каждым из них ниже. |
 
-## `rawconfig` — The raw-configuration viewer (privacy mode delivers config text, not a URL). *(3 missing)*
+## `rawconfig` — The raw-configuration viewer (privacy mode delivers config text, not a URL).
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `rawconfig.disclosure` | Show raw configuration | Показать необработанную конфигурацию |
 | `rawconfig.title` | Your configuration | Ваша конфигурация |
-| `rawconfig.explainer` | Your full VPN configuration, fetched over an encrypted channel so it never crosses a CDN in plain text. Copy it into your app by hand instead of using a subscription link. | Полная конфигурация вашего прокси, полученная по зашифрованному каналу - она никогда не проходит через CDN в открытом виде. Вставьте её в приложение вручную вместо ссылки-подписки. |
-| `rawconfig.addHint` | Paste these server entries into your VPN app manually. | Вставьте эти серверные записи в ваше прокси-приложение вручную. |
-| `rawconfig.confirmTitle` | Show the raw configuration? | ⚠️ **MISSING** |
-| `rawconfig.confirmBody` | These connection details are a snapshot and can change at any time, so a copied configuration may stop working without warning. In Freedom Mode, your subscription link is the best way to connect - it updates automatically when servers change. | ⚠️ **MISSING** |
-| `rawconfig.confirmCta` | Show configuration | ⚠️ **MISSING** |
+| `rawconfig.explainer` | Your full VPN configuration, fetched over an encrypted channel so it never crosses a CDN in plain text. Copy it into your app by hand instead of using a subscription link. | Полная конфигурация вашего VPN, полученная по зашифрованному каналу, поэтому она никогда не проходит через CDN в открытом виде. Вставьте её в приложение вручную вместо ссылки подписки. |
+| `rawconfig.addHint` | Paste these server entries into your VPN app manually. | Вставьте эти записи серверов в своё VPN-приложение вручную. |
+| `rawconfig.confirmTitle` | Show the raw configuration? | Показать необработанную конфигурацию? |
+| `rawconfig.confirmBody` | These connection details are a snapshot and can change at any time, so a copied configuration may stop working without warning. In Freedom Mode, your subscription link is the best way to connect - it updates automatically when servers change. | Эти данные для подключения верны только на текущий момент и могут измениться в любое время, поэтому скопированная конфигурация может перестать работать без предупреждения. В режиме свободного интернета лучше всего подключаться по ссылке подписки: она обновляется автоматически, когда серверы меняются. |
+| `rawconfig.confirmCta` | Show configuration | Показать конфигурацию |
 
-## `advanced` — Miscellaneous strings. *(11 missing)*
-
-| Key | English | Russian (Русский) |
-| --- | --- | --- |
-| `advanced.disclosure` | Advanced settings | ⚠️ **MISSING** |
-| `advanced.someOn` | Changed | ⚠️ **MISSING** |
-| `advanced.explainer` | Options for the configuration your apps download through your subscription link and mirror links. They apply to Clash and Mihomo apps such as Clash Verge, FlClash, Clash Meta for Android, Clash Party and Stash. | ⚠️ **MISSING** |
-| `advanced.confirmTitle` | Change advanced settings? | ⚠️ **MISSING** |
-| `advanced.confirmBody` | These settings change the configuration your apps download. Leave them as they are unless you know you need them: the wrong setting can stop websites from loading while you are connected. | ⚠️ **MISSING** |
-| `advanced.confirmCta` | Show advanced settings | ⚠️ **MISSING** |
-| `advanced.ownResolver.label` | I run my own DNS resolver | ⚠️ **MISSING** |
-| `advanced.ownResolver.help` | For a DNS resolver on this device, such as dnscrypt-proxy. Your app then answers name lookups with real addresses instead of placeholder ones, so your resolver never keeps an address that stops working. | ⚠️ **MISSING** |
-| `advanced.ownResolver.appHint` | Your app's own TUN setting still sends DNS (port 53) through the VPN. Apps such as FlClash and Clash Verge set this DNS hijack in their own settings, not in this configuration. | ⚠️ **MISSING** |
-| `advanced.applyHint` | Changes reach your app the next time it updates your subscription. To apply them sooner, wait a minute after saving, then update the subscription in your app. | ⚠️ **MISSING** |
-| `advanced.saved` | Advanced settings saved | ⚠️ **MISSING** |
-
-## `region` — The "Where are you connecting from?" question (account page, sign-up, mirror request). On the account page a "Why we ask" dropdown lists `whyNames`..`whyPlace` as bullet points under `whyUse`, so they are lowercase fragments. *(31 missing)*
+## `advanced` — Miscellaneous strings.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `region.title` | Where are you connecting from? | ⚠️ **MISSING** |
-| `region.help` | Leave this on Automatic unless connecting is unreliable. | ⚠️ **MISSING** |
-| `region.why` | Why we ask | ⚠️ **MISSING** |
-| `region.whyUse` | We use it only to choose what works where you are: | ⚠️ **MISSING** |
-| `region.whyNames` | the website names your key uses | ⚠️ **MISSING** |
-| `region.whyAddresses` | the addresses it connects to first | ⚠️ **MISSING** |
-| `region.whyMode` | the connection mode we suggest | ⚠️ **MISSING** |
-| `region.whyPlace` | where a new key is placed, if you pick a country | ⚠️ **MISSING** |
-| `region.whyKept` | It is kept with your key, deleted with it, and never shared. | ⚠️ **MISSING** |
-| `region.whyDetect` | On Automatic, we keep the country we guess from your connection and forget it {days} days after we last see you there. | ⚠️ **MISSING** |
-| `region.automatic` | Automatic | ⚠️ **MISSING** |
-| `region.elsewhere` | Somewhere else, or I'd rather not say | ⚠️ **MISSING** |
-| `region.guessed` | We think you're connecting from {country}. | ⚠️ **MISSING** |
-| `region.chosen` | You told us you're connecting from {country}. | ⚠️ **MISSING** |
-| `region.chosenElsewhere` | You opted out: we do not use your location. | ⚠️ **MISSING** |
-| `region.change` | Change | ⚠️ **MISSING** |
-| `region.saved` | Saved. Refresh your app to pick up the change. | ⚠️ **MISSING** |
-| `region.failed` | That did not save. Try again. | ⚠️ **MISSING** |
-| `region.tooOften` | You can change your country a few times a day. Try again tomorrow. | ⚠️ **MISSING** |
-| `region.exitFaster` | From {country}, {location} is usually faster than where your key is now. | ⚠️ **MISSING** |
-| `region.exitMove` | Move my key there | ⚠️ **MISSING** |
-| `region.exitConfirm` | Your key moves there once. Your link stays the same, so there is nothing to import again, and you stay on Automatic. | ⚠️ **MISSING** |
-| `region.exitMoveNow` | Move it | ⚠️ **MISSING** |
-| `region.exitMoved` | Your key moved. Refresh your app to pick up the change. | ⚠️ **MISSING** |
-| `region.exitFailed` | Your key did not move. Try again later. | ⚠️ **MISSING** |
-| `region.signupHelp` | We use this to give you server names and addresses that work in your country. It's saved with your key, never shared, and you can change it any time on your account page. | ⚠️ **MISSING** |
-| `region.choose` | Choose one | ⚠️ **MISSING** |
-| `region.prefilled` | We filled this in from your connection. Change it if it's wrong. | ⚠️ **MISSING** |
-| `region.required` | Choose where you're connecting from, or pick Somewhere else. | ⚠️ **MISSING** |
-| `region.alsoMirrors` | This also shapes your mirror links. | ⚠️ **MISSING** |
-| `region.automaticMirrorWarn` | Automatic doesn't apply to mirror links. They won't be set up for any country. | ⚠️ **MISSING** |
+| `advanced.disclosure` | Advanced settings | Расширенные настройки |
+| `advanced.someOn` | Changed | Изменено |
+| `advanced.explainer` | Options for the configuration your apps download through your subscription link and mirror links. They apply to Clash and Mihomo apps such as Clash Verge, FlClash, Clash Meta for Android, Clash Party and Stash. | Параметры конфигурации, которую приложения скачивают по вашей ссылке подписки и зеркальным ссылкам. Они действуют для приложений Clash и Mihomo, таких как Clash Verge, FlClash, Clash Meta for Android, Clash Party и Stash. |
+| `advanced.confirmTitle` | Change advanced settings? | Изменить расширенные настройки? |
+| `advanced.confirmBody` | These settings change the configuration your apps download. Leave them as they are unless you know you need them: the wrong setting can stop websites from loading while you are connected. | Эти настройки меняют конфигурацию, которую скачивают ваши приложения. Не трогайте их, если не уверены, что они вам нужны: из-за неверной настройки сайты могут не открываться, пока вы подключены. |
+| `advanced.confirmCta` | Show advanced settings | Показать расширенные настройки |
+| `advanced.ownResolver.label` | I run my own DNS resolver | У меня свой DNS-резолвер |
+| `advanced.ownResolver.help` | For a DNS resolver on this device, such as dnscrypt-proxy. Your app then answers name lookups with real addresses instead of placeholder ones, so your resolver never keeps an address that stops working. | Для DNS-резолвера на этом устройстве, например dnscrypt-proxy. Приложение будет отвечать на запросы имён настоящими адресами, а не условными, поэтому ваш резолвер не запомнит адрес, который перестанет работать. |
+| `advanced.ownResolver.appHint` | Your app's own TUN setting still sends DNS (port 53) through the VPN. Apps such as FlClash and Clash Verge set this DNS hijack in their own settings, not in this configuration. | Собственная настройка TUN в приложении по-прежнему отправляет DNS (порт 53) через VPN. FlClash, Clash Verge и подобные приложения задают этот перехват DNS в своих настройках, а не в этой конфигурации. |
+| `advanced.applyHint` | Changes reach your app the next time it updates your subscription. To apply them sooner, wait a minute after saving, then update the subscription in your app. | Изменения попадут в приложение, когда оно в следующий раз обновит подписку. Чтобы применить их раньше, подождите минуту после сохранения и обновите подписку в приложении. |
+| `advanced.saved` | Advanced settings saved | Расширенные настройки сохранены |
 
-## `delivery` — The connection-mode picker: "Beat censorship" (for censored countries) vs "Maximum privacy" (for open internet), plus the switch-confirmation dialog. *(34 missing)*
+## `region` — The "Where are you connecting from?" question (account page, sign-up, mirror request). On the account page a "Why we ask" dropdown lists `whyNames`..`whyPlace` as bullet points under `whyUse`, so they are lowercase fragments.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
+| `region.title` | Where are you connecting from? | Откуда вы подключаетесь? |
+| `region.help` | Leave this on Automatic unless connecting is unreliable. | Оставьте «Автоматически», если подключение работает стабильно. |
+| `region.why` | Why we ask | Почему мы спрашиваем |
+| `region.whyUse` | We use it only to choose what works where you are: | Ответ нужен нам только для того, чтобы выбрать то, что работает там, где вы находитесь: |
+| `region.whyNames` | the website names your key uses | имена сайтов, которые использует ваш ключ |
+| `region.whyAddresses` | the addresses it connects to first | адреса, к которым он подключается в первую очередь |
+| `region.whyMode` | the connection mode we suggest | режим подключения, который мы предлагаем |
+| `region.whyPlace` | where a new key is placed, if you pick a country | место для нового ключа, если вы выберете страну |
+| `region.whyApps` | the apps we suggest for an iPhone (each country has its own App Store) | приложения, которые мы предлагаем для iPhone (в каждой стране свой App Store) |
+| `region.whyKept` | It is kept with your key, deleted with it, and never shared. | Ответ хранится вместе с вашим ключом, удаляется вместе с ним и никогда никому не передаётся. |
+| `region.whyDetect` | On Automatic, we keep the country we guess from your connection and forget it {days} days after we last see you there. | Если выбрано «Автоматически», мы храним страну, которую предполагаем по вашему подключению, и забываем её через {days} дн. после того, как в последний раз видели вас там. |
+| `region.automatic` | Automatic | Автоматически |
+| `region.elsewhere` | Somewhere else, or I'd rather not say | Другое место или не хочу говорить |
+| `region.guessed` | We think you're connecting from {country}. | Похоже, вы подключаетесь из этой страны: {country}. |
+| `region.chosen` | You told us you're connecting from {country}. | Вы указали, что подключаетесь из этой страны: {country}. |
+| `region.chosenElsewhere` | You opted out: we do not use your location. | Вы отказались: мы не используем ваше местоположение. |
+| `region.change` | Change | Изменить |
+| `region.saved` | Saved. Refresh your app to pick up the change. | Сохранено. Обновите подписку в приложении, чтобы изменения вступили в силу. |
+| `region.failed` | That did not save. Try again. | Не удалось сохранить. Попробуйте снова. |
+| `region.tooOften` | You can change your country a few times a day. Try again tomorrow. | Страну можно менять несколько раз в день. Попробуйте снова завтра. |
+| `region.exitFaster` | From {country}, {location} is usually faster than where your key is now. | Для вашей страны ({country}) локация {location} обычно быстрее той, где сейчас ваш ключ. |
+| `region.exitMove` | Move my key there | Перенести ключ туда |
+| `region.exitConfirm` | Your key moves there once. Your link stays the same, so there is nothing to import again, and you stay on Automatic. | Ключ будет перенесён туда один раз. Ссылка останется прежней, поэтому заново импортировать ничего не нужно, и у вас останется выбрано «Автоматически». |
+| `region.exitMoveNow` | Move it | Перенести |
+| `region.exitMoved` | Your key moved. Refresh your app to pick up the change. | Ключ перенесён. Обновите подписку в приложении, чтобы изменения вступили в силу. |
+| `region.exitFailed` | Your key did not move. Try again later. | Ключ не перенесён. Попробуйте позже. |
+| `region.signupHelp` | We use this to give you server names and addresses that work in your country. It's saved with your key, never shared, and you can change it any time on your account page. | Так мы сможем дать вам имена серверов и адреса, которые работают в вашей стране. Ответ хранится вместе с ключом, никому не передаётся, и его можно изменить в любое время на странице аккаунта. |
+| `region.choose` | Choose one | Выберите вариант |
+| `region.prefilled` | We filled this in from your connection. Change it if it's wrong. | Мы определили это по вашему подключению. Если неверно, измените. |
+| `region.required` | Choose where you're connecting from, or pick Somewhere else. | Выберите, откуда вы подключаетесь, или укажите «Другое место». |
+| `region.alsoMirrors` | This also shapes your mirror links. | Это влияет и на ваши зеркальные ссылки. |
+| `region.automaticMirrorWarn` | Automatic doesn't apply to mirror links. They won't be set up for any country. | «Автоматически» не действует для зеркальных ссылок. Они не будут настроены ни для какой страны. |
+
+## `delivery` — The connection-mode picker: "Beat censorship" (for censored countries) vs "Maximum privacy" (for open internet), plus the switch-confirmation dialog.
+
+| Key | English | Russian (Русский) |
+| --- | --- | --- |
+| `delivery.privacyWarnTitle` | {mode} probably won't connect from {country} | {mode} вряд ли подключится из вашей страны ({country}) |
+| `delivery.privacyWarnBody` | It isn't made to get past blocking. {freedom} is. | Он не предназначен для обхода блокировок. Для этого есть «{freedom}». |
+| `delivery.privacyWarnUse` | Use {freedom} | Выбрать «{freedom}» |
+| `delivery.privacyWarnStay` | Stay on {freedom} | Оставить «{freedom}» |
+| `delivery.privacyWarnAnyway` | Use {mode} anyway | Всё равно выбрать «{mode}» |
+| `delivery.leaveRawBody` | This moves your key to {label}. The configuration in your app will stop working, so add your subscription link to your app after you switch. | Ваш ключ перейдёт в режим «{label}». Конфигурация в приложении перестанет работать, поэтому после переключения добавьте в приложение ссылку подписки. |
+| `delivery.leaveRawSuccess` | The configuration in your app no longer works. Add your subscription link to your app instead. | Конфигурация в приложении больше не работает. Вместо неё добавьте в приложение ссылку подписки. |
 | `delivery.privateSwitchBody` | By default, your old links cannot fetch the new configuration. Copy it from your account to each device after switching. | По умолчанию по старым ссылкам нельзя получить новую конфигурацию. После переключения скопируйте её из аккаунта на каждое устройство. |
 | `delivery.keepUnsealedUrls` | Keep my existing links and mirrors. Anyone with a link, including a service that saw it, can then fetch my new configuration without signing in. | Сохранить мои ссылки и зеркала. Любой обладатель ссылки, включая сервис, которому она стала известна, сможет получить новую конфигурацию без входа в аккаунт. |
 | `delivery.privateSwitchSuccess` | Copy the new configuration from your account to each device. Your previous subscription links cannot fetch it. | Скопируйте новую конфигурацию из аккаунта на каждое устройство. По прежним ссылкам подписки получить её нельзя. |
-| `delivery.title` | Connection mode | ⚠️ **MISSING** |
-| `delivery.subtitle` | Pick what fits where you are. Saved on this device only - change it anytime. | ⚠️ **MISSING** |
-| `delivery.subtitleServer` | Switching moves your key to the matching servers. Your link stays the same. | ⚠️ **MISSING** |
-| `delivery.subtitleSignup` | Pick what fits where you are. Your first key uses it - change it anytime. | ⚠️ **MISSING** |
-| `delivery.freedomTitle` | Freedom Mode | ⚠️ **MISSING** |
-| `delivery.freedomAudience` | For places where sites or VPNs are blocked | ⚠️ **MISSING** |
-| `delivery.freedomBody` | Built to keep working under censorship, with backup links that are harder to block. | ⚠️ **MISSING** |
-| `delivery.freedomWsTitle` | WebSocket | ⚠️ **MISSING** |
-| `delivery.freedomWsBody` | The standard option - an auto-updating link that works in every app. | ⚠️ **MISSING** |
-| `delivery.freedomRealityTitle` | REALITY | ⚠️ **MISSING** |
-| `delivery.freedomRealityBody` | For the heaviest censorship, when WebSocket won't connect. Harder to block, but you copy the configuration in by hand. | ⚠️ **MISSING** |
-| `delivery.freedomRealityLinkBody` | For the heaviest censorship, when WebSocket won't connect. Harder to block, and it still comes as an auto-updating link. | ⚠️ **MISSING** |
-| `delivery.freedomAutoTitle` | Automatic | ⚠️ **MISSING** |
-| `delivery.freedomAutoBody` | Your app tries each way to connect and uses one that works. | ⚠️ **MISSING** |
-| `delivery.bundleIncludes` | Includes {modes}. | ⚠️ **MISSING** |
-| `delivery.bundleHint` | If one stops working, pick another in your app. | ⚠️ **MISSING** |
-| `delivery.freedomXhttpTitle` | XHTTP | ⚠️ **MISSING** |
-| `delivery.freedomXhttpBody` | Another way through when REALITY keeps getting cut off. Works in up-to-date Hiddify, v2rayNG, v2rayN, Throne and Clash apps. sing-box and Karing can't use it. | ⚠️ **MISSING** |
-| `delivery.privacyTitle` | Privacy Mode | ⚠️ **MISSING** |
-| `delivery.privacyAudience` | For open internet - a traditional VPN | ⚠️ **MISSING** |
-| `delivery.privacyBody` | Your traffic mixes with everyone else's on a shared address, and your configuration stays off third-party servers. Not built for censored networks. | ⚠️ **MISSING** |
-| `delivery.privacyRealityTitle` | REALITY | ⚠️ **MISSING** |
-| `delivery.privacyRealityBody` | A direct connection with no CDN in the path. | ⚠️ **MISSING** |
-| `delivery.privacyHysteriaTitle` | Hysteria | ⚠️ **MISSING** |
-| `delivery.privacyHysteriaBody` | Uses UDP for quicker connections on Wi-Fi and mobile. If your network blocks UDP, pick REALITY instead. | ⚠️ **MISSING** |
-| `delivery.transportLabel` | Connection method | ⚠️ **MISSING** |
-| `delivery.recommendedForYou` | Recommended for you | ⚠️ **MISSING** |
-| `delivery.alsoRecommended` | Also recommended | ⚠️ **MISSING** |
+| `delivery.title` | Connection mode | Режим подключения |
+| `delivery.subtitle` | Not sure? Keep the one that's already picked. Saved on this device only, and you can change it anytime. | Не уверены? Оставьте тот, что уже выбран. Выбор сохраняется только на этом устройстве, и его можно изменить в любое время. |
+| `delivery.subtitleServer` | If you have trouble connecting, a different choice can help. Your link stays the same. | Если подключиться не получается, может помочь другой вариант. Ссылка останется прежней. |
+| `delivery.subtitleSignup` | Not sure? Keep the one that's already picked. You can change it anytime. | Не уверены? Оставьте тот, что уже выбран. Его можно изменить в любое время. |
+| `delivery.freedomTitle` | Freedom Mode | Режим свободного интернета |
+| `delivery.freedomAudience` | Gets past blocking. Pick this if websites, apps or VPNs are blocked where you are. | Обходит блокировки. Выберите его, если там, где вы находитесь, блокируют сайты, приложения или VPN. |
+| `delivery.freedomBody` | Made to keep connecting on networks that try to stop it. | Создан, чтобы подключаться даже в сетях, которые пытаются этому помешать. |
+| `delivery.freedomWsTitle` | WebSocket | WebSocket |
+| `delivery.freedomWsBody` | A good first choice. It works in every app we list. | Хороший первый выбор. Работает во всех приложениях из нашего списка. |
+| `delivery.freedomRealityTitle` | REALITY | REALITY |
+| `delivery.freedomRealityBody` | Harder to block. Try it when WebSocket doesn't connect. You copy the configuration into your app by hand. | Труднее заблокировать. Попробуйте, если WebSocket не подключается. Конфигурацию нужно вставить в приложение вручную. |
+| `delivery.freedomRealityLinkBody` | Harder to block. Try it when WebSocket doesn't connect. | Труднее заблокировать. Попробуйте, если WebSocket не подключается. |
+| `delivery.freedomAutoTitle` | Automatic | Автоматически |
+| `delivery.freedomAutoBody` | Your app tries each way to connect and uses one that works. | Приложение пробует каждый способ подключения и использует тот, который работает. |
+| `delivery.bundleIncludes` | Includes {modes}. | Включает {modes}. |
+| `delivery.bundleHint` | If one stops working, pick another in your app. | Если один способ перестанет работать, выберите в приложении другой. |
+| `delivery.freedomXhttpTitle` | XHTTP | XHTTP |
+| `delivery.freedomXhttpBody` | One more to try when the others get cut off. It needs an up-to-date Hiddify, v2rayNG, v2rayN, Throne or Clash app. It doesn't work in sing-box or Karing. | Ещё один вариант, если остальные обрываются. Нужна свежая версия Hiddify, v2rayNG, v2rayN, Throne или приложения Clash. Не работает в sing-box и Karing. |
+| `delivery.privacyTitle` | Privacy Mode | Режим приватности |
+| `delivery.privacyAudience` | More privacy where the internet is open. Not made to get past blocking. | Больше приватности там, где интернет открыт. Не предназначен для обхода блокировок. |
+| `delivery.privacyBody` | You share one address with everyone else in this mode, so your traffic blends in with theirs. Your configuration stays off other companies' servers. | У вас один общий адрес со всеми, кто использует этот режим, поэтому ваш трафик сливается с чужим. Ваша конфигурация не попадает на серверы других компаний. |
+| `delivery.privacyRealityTitle` | REALITY | REALITY |
+| `delivery.privacyRealityBody` | Connects straight to our server, with no delivery network (CDN) in between. | Подключается прямо к нашему серверу, без сети доставки контента (CDN) между вами. |
+| `delivery.privacyHysteriaTitle` | Hysteria | Hysteria |
+| `delivery.privacyHysteriaBody` | Can be quicker on Wi-Fi and mobile data. Some networks block it: if it doesn't connect, pick REALITY. | Может быть быстрее по Wi-Fi и мобильной сети. Некоторые сети его блокируют: если не подключается, выберите REALITY. |
+| `delivery.transportLabel` | How your app connects | Как подключается приложение |
+| `delivery.recommendedForYou` | Recommended for you | Рекомендуется для вас |
+| `delivery.alsoRecommended` | Also recommended | Тоже рекомендуем |
 | `delivery.unavailable` | Not available yet | Пока недоступно |
-| `delivery.currentUnavailable` | Currently unavailable | ⚠️ **MISSING** |
-| `delivery.confirmTitle` | Switch to "{label}"? | Переключиться на " {label} "? |
-| `delivery.confirmBody` | This moves your existing key to the {label} servers, keeping the same subscription URL. Your apps keep working and pick up the new servers on their next refresh. | ⚠️ **MISSING** |
-| `delivery.confirmPoint1` | Your key moves to the {label} servers - same subscription URL, nothing to re-import | ⚠️ **MISSING** |
-| `delivery.confirmPoint2` | Takes effect within a minute - reconnect in your app if it doesn't refresh on its own | Ваш текущий ключ продолжает работать в течение 24 часов, а затем удаляется. |
-| `delivery.confirmPoint3` | Using the raw config? Copy the new one after switching | Вам потребуется повторно импортировать новый URL-адрес в каждый используемый вами VPN-клиент. |
-| `delivery.confirmPointDevices [countPlural=one]` | Your 1 connected device will reconnect to the new servers | В данный момент у вас подключено 1 устройство; повторно импортируйте данные на него. |
-| `delivery.confirmPointDevices [countPlural=other]` | Your {count} connected devices will reconnect to the new servers | В данный момент к вам подключено {count} устройств; повторно импортируйте данные на всех из них. |
-| `delivery.confirm` | Switch mode | ⚠️ **MISSING** |
+| `delivery.currentUnavailable` | Currently unavailable | Сейчас недоступно |
+| `delivery.confirmTitle` | Switch to "{label}"? | Переключиться на «{label}»? |
+| `delivery.confirmBody` | This moves your existing key to the {label} servers, keeping the same subscription URL. Your apps keep working and pick up the new servers on their next refresh. | Ваш ключ перейдёт на серверы режима «{label}», а ссылка подписки останется прежней. Приложения продолжат работать и получат новые серверы при следующем обновлении. |
+| `delivery.confirmPoint1` | Your key moves to the {label} servers - same subscription URL, nothing to re-import | Ключ перейдёт на серверы режима «{label}». Ссылка подписки та же, заново импортировать ничего не нужно |
+| `delivery.confirmPoint2` | Takes effect within a minute - reconnect in your app if it doesn't refresh on its own | Вступит в силу в течение минуты. Если приложение не обновится само, переподключитесь в нём |
+| `delivery.confirmPoint3` | Using the raw config? Copy the new one after switching | Используете необработанную конфигурацию? После переключения скопируйте новую |
+| `delivery.confirmPointDevices [countPlural=one]` | Your 1 connected device will reconnect to the new servers | {count} подключённое устройство переподключится к новым серверам |
+| `delivery.confirmPointDevices [countPlural=other]` | Your {count} connected devices will reconnect to the new servers | {count} подключённого устройства переподключатся к новым серверам |
+| `delivery.confirm` | Switch mode | Сменить режим |
 | `delivery.working` | Switching… | Переключение… |
-| `delivery.switchSuccessTitle` | Switched to "{label}" | Переключено на " {label} " |
-| `delivery.switchSuccessBody` | Same subscription URL - your apps will pick up the new servers on their next refresh. | Повторно импортируйте новый URL-адрес подписки на каждом устройстве. |
-| `delivery.switchFailedTitle` | Could not switch mode | ⚠️ **MISSING** |
-| `delivery.detailsToggle` | More details | ⚠️ **MISSING** |
+| `delivery.switchSuccessTitle` | Switched to "{label}" | Переключено на «{label}» |
+| `delivery.switchSuccessBody` | Same subscription URL - your apps will pick up the new servers on their next refresh. | Ссылка подписки та же. Приложения получат новые серверы при следующем обновлении. |
+| `delivery.switchFailedTitle` | Could not switch mode | Не удалось сменить режим |
+| `delivery.detailsToggle` | More details | Подробнее |
+| `delivery.transportHint` | If the one picked doesn't connect, try the next. | Если выбранный способ не подключается, попробуйте следующий. |
 
-## `home` — The public landing page: hero, feature sections, impact section, FAQ intros. *(23 missing)*
+## `home` — The public landing page: hero, feature sections, impact section, FAQ intros.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `home.sections.faq` | FAQ | ЧаВо |
+| `home.sections.faq` | FAQ | Частые вопросы |
 | `home.sections.about` | About | О нас |
 | `home.impact.cta` | Make a donation | Сделать пожертвование |
-| `home.impact.allowanceTitle` | What every free account gets this month | ⚠️ **MISSING** |
-| `home.impact.allowanceDonations` | Added by donations | ⚠️ **MISSING** |
-| `home.impact.bonusGb` | +{gb} GB | ⚠️ **MISSING** |
-| `home.hero.variants.freedom` | A VPN for freedom | ⚠️ **MISSING** |
+| `home.impact.allowanceTitle` | What every free account gets this month | Что получает каждый бесплатный аккаунт в этом месяце |
+| `home.impact.allowanceDonations` | Added by donations | Добавлено пожертвованиями |
+| `home.impact.bonusGb` | +{gb} GB | +{gb} ГБ |
+| `home.hero.variants.freedom` | A VPN for freedom | VPN для свободы |
 | `home.hero.variants.dissidents` | A VPN for dissidents | VPN для инакомыслящих |
 | `home.hero.variants.privacy` | A VPN for privacy | VPN для приватности |
 | `home.hero.variants.world` | A VPN for the world | VPN для всего мира |
-| `home.hero.subtitle` | FreeSocks is built to defeat Internet censorship. No email or password is required to sign up, just an account ID. Your subscription URL works in most VPN clients, and memberships come with {limits}. | ⚠️ **MISSING** |
-| `home.hero.impactNote` | Donations made through FreeSocks directly power free users: every donation buys real bandwidth for people in censored countries, right away. | Пожертвования через FreeSocks напрямую поддерживают бесплатных пользователей: каждое пожертвование покупает реальный трафик для людей в странах с цензурой уже в том же месяце. |
+| `home.hero.subtitle` | FreeSocks is built to defeat Internet censorship. Sign up without an email or password, get your key, and connect. Memberships come with {limits}. | FreeSocks создан, чтобы преодолевать интернет-цензуру. Зарегистрируйтесь без почты и пароля, получите ключ и подключайтесь. Что даёт членство: {limits}. |
+| `home.hero.impactNote` | Donations made through FreeSocks directly power free users: every donation buys real bandwidth for people in censored countries, right away. | Пожертвования через FreeSocks напрямую помогают бесплатным пользователям: каждое сразу оплачивает реальный трафик для людей в странах с цензурой. |
 | `home.hero.impactLink` | See the impact | Посмотреть вклад |
-| `home.cta.getMembership` | Get a membership | Оформите членство |
-| `home.freeCard.title` | Free tier | Бесплатный уровень |
+| `home.hero.appLine` | You connect with a free app, such as {apps}. We show you which one to install and how to set it up. | Вы подключаетесь через бесплатное приложение, например {apps}. Мы покажем, какое установить и как его настроить. |
+| `home.cta.getMembership` | Get a membership | Оформить членство |
+| `home.freeCard.title` | Free tier | Бесплатный тариф |
 | `home.privacy.title` | What we store | Что мы храним |
 | `home.privacy.subtitle` | FreeSocks is built to know as little about you as possible. | FreeSocks создан для того, чтобы знать о вас как можно меньше. |
-| `home.privacy.point1` | We store only a hashed version of your account number - never the number itself. | Мы храним только хешированную версию номера вашего счета - сам номер никогда не сохраняется. |
-| `home.privacy.point2` | No email, phone number, or name. We never ask for them. | Никакого адреса электронной почты, номера телефона или имени. Мы никогда их не запрашиваем. |
-| `home.privacy.point3` | No logs of the sites you visit or the traffic you send - and we don't store your IP address, on our servers or the VPN nodes. | Никакой информации о посещаемых вами сайтах или об объеме трафика, который вы на них отправляете. |
-| `home.privacy.point4` | We store no payment details - you pay on the provider's own page, and the provider never sees your account or VPN subscription. | Мы не храним никакие платежные данные - вы оплачиваете на странице самого провайдера, и провайдер никогда не видит вашу учетную запись или подписку на прокси. |
+| `home.privacy.point1` | We store only a hashed version of your account number - never the number itself. | Мы храним только хеш номера вашего аккаунта и никогда не храним сам номер. |
+| `home.privacy.point2` | No email, phone number, or name. We never ask for them. | Ни почты, ни номера телефона, ни имени. Мы никогда их не спрашиваем. |
+| `home.privacy.point3` | No logs of the sites you visit or the traffic you send - and we don't store your IP address, on our servers or the VPN nodes. | Никаких журналов посещённых сайтов и отправленного трафика. Ваш IP-адрес мы тоже не храним ни на своих серверах, ни на VPN-узлах. |
+| `home.privacy.point4` | We store no payment details - you pay on the provider's own page, and the provider never sees your account or VPN subscription. | Мы не храним платёжные данные. Вы платите на странице платёжного сервиса, и он никогда не видит ваш аккаунт или VPN-подписку. |
 | `home.how.title` | How it works | Как это работает |
-| `home.how.cta` | Try it now | Попробуйте прямо сейчас! |
+| `home.how.cta` | Try it now | Попробовать сейчас |
 | `home.how.s1.title` | Create a free account | Создайте бесплатный аккаунт |
-| `home.how.s1.body` | Solve a quick human-check. You get a 32-digit account number to save: it is how you sign back in. | Пройдите быструю проверку на человека. Вам будет присвоен 32-значный номер счета для сохранения: именно по нему вы будете входить в систему. |
-| `home.how.s2.title` | Create your subscription | Оформите подписку |
-| `home.how.s2.body` | Once you are signed in, create a subscription URL, with a QR code for handoff to a phone. | После входа в систему создайте URL-адрес подписки с QR-кодом для передачи на телефон. |
-| `home.how.s3.title` | Paste it into a VPN client | Вставьте это в VPN-клиент. |
-| `home.how.s3.body` | Add the URL as a subscription in any compatible client. | Добавьте URL-адрес в качестве подписки в любом совместимом клиенте. |
+| `home.how.s1.body` | Pass a quick human check. You get a 32-digit account number to save: it's how you sign back in. | Пройдите быструю проверку, что вы человек. Вы получите 32-значный номер аккаунта. Сохраните его: по нему вы будете входить снова. |
+| `home.how.s2.title` | Get your key | Получите ключ |
+| `home.how.s2.body` | Your key is what lets an app connect to FreeSocks. One button creates it. | С помощью ключа приложение подключается к FreeSocks. Он создаётся одной кнопкой. |
+| `home.how.s3.title` | Add it to a free app | Добавьте его в бесплатное приложение |
+| `home.how.s3.body` | Install the app we suggest for your phone or computer, add your key, and tap Connect. We show you each step. | Установите приложение, которое мы предлагаем для вашего телефона или компьютера, добавьте ключ и нажмите «Подключить». Мы покажем каждый шаг. |
 | `home.membership.title` | Membership | Членство |
-| `home.membership.lead` | Free covers the basics. | Бесплатная версия охватывает основные моменты. |
+| `home.membership.lead` | Free covers the basics. | Бесплатного тарифа хватает для основного. |
 | `home.membership.descriptionFallback` | A FreeSocks membership lifts every limit. | Членство в FreeSocks снимает все ограничения. |
-| `home.membership.payNote` | Pay privately with Bitcoin, Monero, or Zcash - or use a card or PayPal. | Оплачивайте криптовалютой (Bitcoin, Monero и другие), картой или PayPal. |
-| `home.limits.unlimitedBoth` | unlimited bandwidth and devices | неограниченная пропускная способность и устройства |
-| `home.limits.unlimitedBandwidth` | unlimited bandwidth | неограниченная пропускная способность |
-| `home.limits.unlimitedDevices` | unlimited devices | неограниченное количество устройств |
+| `home.membership.payNote` | Pay privately with Bitcoin, Monero, or Zcash - or use a card or PayPal. | Платите приватно через Bitcoin, Monero или Zcash либо картой или через PayPal. |
+| `home.limits.unlimitedBoth` | unlimited bandwidth and devices | безлимитный трафик и любое число устройств |
+| `home.limits.unlimitedBandwidth` | unlimited bandwidth | безлимитный трафик |
+| `home.limits.unlimitedDevices` | unlimited devices | любое число устройств |
 | `home.limits.bandwidthAndDevices` | {bandwidth} and {devices} | {bandwidth} и {devices} |
-| `home.limits.upToDevices [countPlural=one]` | up to 1 device | до 1 устройства |
+| `home.limits.upToDevices [countPlural=one]` | up to 1 device | до {count} устройства |
 | `home.limits.upToDevices [countPlural=other]` | up to {count} devices | до {count} устройств |
-| `home.donate.title` | Donations buy bandwidth for free users | ⚠️ **MISSING** |
-| `home.support.heroLine` | Free accounts are paid for by donations and memberships. | ⚠️ **MISSING** |
-| `home.support.heroLink` | Help keep it free | ⚠️ **MISSING** |
-| `home.support.title` | Free accounts run on your support | ⚠️ **MISSING** |
-| `home.support.addMore` | Your donation adds more for everyone. | ⚠️ **MISSING** |
-| `home.support.donateTitle` | Donate | ⚠️ **MISSING** |
-| `home.support.donateBody` | Every donation goes into a shared pool that raises this month's allowance for every free account. Give once, anonymously if you like. | ⚠️ **MISSING** |
-| `home.support.donateCta` | Donate now | ⚠️ **MISSING** |
-| `home.support.donateLink` | See where it goes | ⚠️ **MISSING** |
-| `home.support.memberTitle` | Become a member | ⚠️ **MISSING** |
-| `home.support.memberBodyUnlimited` | No monthly cap, faster servers and more locations to choose from. Your payment also helps keep free accounts running. | ⚠️ **MISSING** |
-| `home.support.memberBody` | Faster servers and more locations to choose from. Your payment also helps keep free accounts running. | ⚠️ **MISSING** |
-| `home.support.perMonth` | a month | ⚠️ **MISSING** |
-| `home.locations.title` | Where our servers are | ⚠️ **MISSING** |
-| `home.locations.subtitle` | You pick a location when you create your key. Members can switch between all of them at any time. | ⚠️ **MISSING** |
-| `home.locations.everyone` | Free and members | ⚠️ **MISSING** |
-| `home.locations.members` | Members only | ⚠️ **MISSING** |
-| `home.locations.statusLink` | Live network status | ⚠️ **MISSING** |
+| `home.donate.title` | Donations buy bandwidth for free users | Пожертвования оплачивают трафик для бесплатных пользователей |
+| `home.support.heroLine` | Free accounts are paid for by donations and memberships. | Бесплатные аккаунты оплачиваются пожертвованиями и членством. |
+| `home.support.heroLink` | Help keep it free | Помогите сохранить сервис бесплатным |
+| `home.support.title` | Free accounts run on your support | Бесплатные аккаунты работают благодаря вашей поддержке |
+| `home.support.addMore` | Your donation adds more for everyone. | Ваше пожертвование добавит трафик для всех. |
+| `home.support.donateTitle` | Donate | Сделать пожертвование |
+| `home.support.donateBody` | Every donation goes into a shared pool that raises this month's allowance for every free account. Give once, anonymously if you like. | Каждое пожертвование идёт в общий запас и увеличивает норму этого месяца для каждого бесплатного аккаунта. Пожертвовать можно один раз и, если хотите, анонимно. |
+| `home.support.donateCta` | Donate now | Пожертвовать сейчас |
+| `home.support.donateLink` | See where it goes | Посмотреть, на что идут деньги |
+| `home.support.memberTitle` | Become a member | Стать участником |
+| `home.support.memberBodyUnlimited` | No monthly cap, faster servers and more locations to choose from. Your payment also helps keep free accounts running. | Без месячного лимита, более быстрые серверы и больше локаций на выбор. Ваша оплата также помогает поддерживать бесплатные аккаунты. |
+| `home.support.memberBody` | Faster servers and more locations to choose from. Your payment also helps keep free accounts running. | Более быстрые серверы и больше локаций на выбор. Ваша оплата также помогает поддерживать бесплатные аккаунты. |
+| `home.support.perMonth` | a month | в месяц |
+| `home.locations.title` | Where our servers are | Где находятся наши серверы |
+| `home.locations.subtitle` | You pick a location when you create your key. Members can switch between all of them at any time. | Вы выбираете локацию, когда создаёте ключ. Участники могут переключаться между всеми локациями в любое время. |
+| `home.locations.everyone` | Free and members | Для всех |
+| `home.locations.members` | Members only | Только для участников |
+| `home.locations.statusLink` | Live network status | Состояние сети сейчас |
 
-## `hpke` — The HPKE "encrypted to this server" badge + verification panel. *(1 missing)*
+## `hpke` — The HPKE "encrypted to this server" badge + verification panel.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `hpke.badgeActiveTitle` | Encrypted to this server with HPKE. Click to verify. | Зашифровано на этом сервере с помощью HPKE. Нажмите для проверки. |
-| `hpke.badgeWarnTitle` | Couldn't verify the encryption key. Click to verify out-of-band before entering your account number. | Не удалось проверить ключ шифрования. Нажмите, чтобы подтвердить его внеполосным способом, прежде чем вводить номер счета. |
-| `hpke.badgeActiveTitleAdmin` | Sensitive member and admin actions are HPKE-encrypted on this deployment. Click for details. | В этой версии системы конфиденциальные действия пользователей и администраторов шифруются с помощью HPKE. Нажмите для получения подробной информации. |
-| `hpke.badgeWarnTitleAdmin` | Couldn't verify this deployment's encryption key. Click for details and out-of-band verification. | Не удалось проверить ключ шифрования этого развертывания. Нажмите для получения подробной информации и внеполосной проверки. |
-| `hpke.badgeOff` | TLS | ТЛС |
-| `hpke.badgeOffTitle` | Standard TLS only. Extra HPKE body encryption isn't enabled on this deployment. | Используется только стандартный TLS. Дополнительное шифрование тела запроса HPKE в данной конфигурации не включено. |
-| `hpke.bannerWarn` | Couldn't verify the encryption key | Не удалось проверить ключ шифрования. |
-| `hpke.bannerWarnDetail` | Don't enter your account number yet - verify this connection out-of-band first. | Пока не вводите номер своего счета - сначала проверьте это соединение внеполосным способом. |
-| `hpke.verify` | Verify | Проверять |
-| `hpke.verifyTitle` | Verify this connection | Проверьте это соединение. |
-| `hpke.verifyIntro` | FreeSocks seals your account number and VPN key to this server with HPKE, so a compromised CDN can't read them. These fingerprints identify the keys your browser is using - compare them against the values published out-of-band to be sure they haven't been swapped. | FreeSocks защищает номер вашей учетной записи и ключ прокси-сервера с помощью HPKE, поэтому скомпрометированная CDN не сможет их прочитать. Эти «отпечатки» идентифицируют ключи, используемые вашим браузером - сравните их со значениями, опубликованными вне сети, чтобы убедиться, что они не были подменены. |
+| `hpke.badgeActiveTitle` | Encrypted to this server with HPKE. Click to verify. | Зашифровано для этого сервера с помощью HPKE. Нажмите, чтобы проверить. |
+| `hpke.badgeWarnTitle` | Couldn't verify the encryption key. Click to verify out-of-band before entering your account number. | Не удалось проверить ключ шифрования. Прежде чем вводить номер аккаунта, нажмите, чтобы проверить ключ по независимому каналу. |
+| `hpke.badgeActiveTitleAdmin` | Sensitive member and admin actions are HPKE-encrypted on this deployment. Click for details. | На этом сервере важные действия участников и администраторов шифруются с помощью HPKE. Нажмите, чтобы узнать подробности. |
+| `hpke.badgeWarnTitleAdmin` | Couldn't verify this deployment's encryption key. Click for details and out-of-band verification. | Не удалось проверить ключ шифрования этого сервера. Нажмите, чтобы узнать подробности и проверить его по независимому каналу. |
+| `hpke.badgeOff` | TLS | TLS |
+| `hpke.badgeOffTitle` | Standard TLS only. Extra HPKE body encryption isn't enabled on this deployment. | Только стандартный TLS. Дополнительное шифрование содержимого запросов с помощью HPKE на этом сервере не включено. |
+| `hpke.bannerWarn` | Couldn't verify the encryption key | Не удалось проверить ключ шифрования |
+| `hpke.bannerWarnDetail` | Don't enter your account number yet - verify this connection out-of-band first. | Пока не вводите номер аккаунта. Сначала проверьте это соединение по независимому каналу. |
+| `hpke.verify` | Verify | Проверить |
+| `hpke.verifyTitle` | Verify this connection | Проверьте это соединение |
+| `hpke.verifyIntro` | FreeSocks seals your account number and VPN key to this server with HPKE, so a compromised CDN can't read them. These fingerprints identify the keys your browser is using - compare them against the values published out-of-band to be sure they haven't been swapped. | FreeSocks шифрует номер вашего аккаунта и VPN-ключ для этого сервера с помощью HPKE, поэтому взломанная CDN не сможет их прочитать. Эти отпечатки показывают, какие ключи использует ваш браузер. Сравните их со значениями, опубликованными по независимому каналу, чтобы убедиться, что ключи не подменили. |
 | `hpke.protectHeading` | What this protects | Что это защищает |
-| `hpke.protectScope` | Your account number and key are encrypted to this server with HPKE, so the network and any CDN in front of it can't read them. | Номер вашего счета и ключ зашифрованы на этом сервере с помощью HPKE, поэтому сеть и любая CDN-сеть перед ним не смогут их прочитать. |
-| `hpke.protectServerReads` | FreeSocks itself can read them to set up your account, so this protects you from the network in between, not from the server. | FreeSocks сам может считывать их для настройки вашей учетной записи, поэтому это защищает вас от сетевой защиты, а не от защиты сервера. |
-| `hpke.protectTunnel` | It's separate from your VPN connection, which is encrypted on its own. | Это отдельная функция, не связанная с вашим VPN-соединением, которое шифруется самостоятельно. |
-| `hpke.protectAdmin` | On the admin dashboard, sensitive actions - creating API tokens, invites, and membership codes, and uploading backend, billing, or storage credentials - are HPKE-encrypted to this server too. Routine reads and settings use TLS, your passkey, and proof-of-possession. | На панели администратора конфиденциальные действия - создание токенов API, приглашений и кодов членства, а также загрузка учетных данных для бэкэнда, выставления счетов или хранения данных - также шифруются HPKE на этом сервере. Для обычных операций чтения и настройки используется TLS, ваш пароль и подтверждение владения. |
-| `hpke.fingerprintsHeading` | Key fingerprints | Ключевые отпечатки пальцев |
+| `hpke.protectScope` | Your account number and key are encrypted to this server with HPKE, so the network and any CDN in front of it can't read them. | Номер аккаунта и ключ шифруются для этого сервера с помощью HPKE, поэтому ни сеть, ни CDN перед сервером не могут их прочитать. |
+| `hpke.protectServerReads` | FreeSocks itself can read them to set up your account, so this protects you from the network in between, not from the server. | Сам FreeSocks может их прочитать, чтобы настроить ваш аккаунт. Поэтому это защищает вас от сети между вами и сервером, но не от самого сервера. |
+| `hpke.protectTunnel` | It's separate from your VPN connection, which is encrypted on its own. | Это не связано с вашим VPN-подключением: оно шифруется отдельно. |
+| `hpke.protectAdmin` | On the admin dashboard, sensitive actions - creating API tokens, invites, and membership codes, and uploading backend, billing, or storage credentials - are HPKE-encrypted to this server too. Routine reads and settings use TLS, your passkey, and proof-of-possession. | В панели администратора важные действия (создание токенов API, приглашений и кодов членства, загрузка учётных данных бэкенда, оплаты или хранилища) тоже шифруются для этого сервера с помощью HPKE. Для обычного чтения и настроек используются TLS, ваш пасс-ключ и подтверждение владения ключом. |
+| `hpke.fingerprintsHeading` | Key fingerprints | Отпечатки ключей |
 | `hpke.fpHpke` | Server key (HPKE / X-Wing) | Ключ сервера (HPKE / X-Wing) |
 | `hpke.fpKid` | Key id | Идентификатор ключа |
 | `hpke.fpManifest` | Manifest key (Ed25519) | Ключ манифеста (Ed25519) |
 | `hpke.fpManifestPq` | Manifest key (ML-DSA-65, post-quantum) | Ключ манифеста (ML-DSA-65, постквантовый) |
 | `hpke.fpSuite` | Cipher suite | Набор шифров |
-| `hpke.copy` | Copy | Копия |
+| `hpke.copy` | Copy | Копировать |
 | `hpke.copied` | Copied | Скопировано |
-| `hpke.attestationHeading` | Live server attestation | Аттестация работающего сервера |
-| `hpke.attestationOk` | Verified - the server is attesting a valid key signed by the manifest key your app trusts. | Подтверждено - сервер подтверждает действительность ключа, подписанного ключом манифеста, которому доверяет ваше приложение. |
-| `hpke.attestationEpoch` | Current key {kid}, expires {expiry}. | Текущий ключ {kid} , истекает {expiry} . |
-| `hpke.attestationFail` | Could not verify the server's current key - a network problem, or a CDN tampering with the key endpoint. Verify out-of-band before continuing. | Не удалось проверить текущий ключ сервера - проблема в сети или CDN вмешивается в работу конечной точки ключа. Перед продолжением проверьте внеполосное соединение. |
-| `hpke.attestationUnreachable` | The live key check is temporarily unavailable. Your connection still uses the verified key built into the app. | Функция проверки ключа в реальном времени временно недоступна. Ваше соединение по-прежнему использует проверенный ключ, встроенный в приложение. |
-| `hpke.attestationStale` | The server isn't publishing a current rotating key right now, so your connection is using the verified key built into the app. Nothing here suggests tampering. | ⚠️ **MISSING** |
-| `hpke.attestationUnconfigured` | Live key checking isn't set up on this build. | В этой сборке проверка работоспособности клавиатуры в реальном времени не настроена. |
+| `hpke.attestationHeading` | Live server attestation | Проверка работающего сервера |
+| `hpke.attestationOk` | Verified - the server is attesting a valid key signed by the manifest key your app trusts. | Проверено: сервер подтверждает действующий ключ, подписанный ключом манифеста, которому доверяет ваше приложение. |
+| `hpke.attestationEpoch` | Current key {kid}, expires {expiry}. | Текущий ключ {kid}, истекает {expiry}. |
+| `hpke.attestationFail` | Could not verify the server's current key - a network problem, or a CDN tampering with the key endpoint. Verify out-of-band before continuing. | Не удалось проверить текущий ключ сервера. Причина в проблеме с сетью, или CDN подменяет ответ с ключом. Прежде чем продолжить, проверьте ключ по независимому каналу. |
+| `hpke.attestationUnreachable` | The live key check is temporarily unavailable. Your connection still uses the verified key built into the app. | Проверка текущего ключа временно недоступна. Ваше соединение по-прежнему использует проверенный ключ, встроенный в приложение. |
+| `hpke.attestationStale` | The server isn't publishing a current rotating key right now, so your connection is using the verified key built into the app. Nothing here suggests tampering. | Сейчас сервер не публикует действующий сменный ключ, поэтому ваше соединение использует проверенный ключ, встроенный в приложение. Ничто здесь не указывает на вмешательство. |
+| `hpke.attestationUnconfigured` | Live key checking isn't set up on this build. | В этой сборке проверка текущего ключа не настроена. |
 | `hpke.compareHeading` | How to verify | Как проверить |
-| `hpke.compareBody` | Compare the fingerprints above against the values published through a channel this server doesn't control. They must match. | Сравните приведенные выше отпечатки пальцев со значениями, опубликованными по каналу, который не контролируется этим сервером. Они должны совпадать. |
+| `hpke.compareBody` | Compare the fingerprints above against the values published through a channel this server doesn't control. They must match. | Сравните отпечатки выше со значениями, опубликованными по каналу, который этот сервер не контролирует. Они должны совпадать. |
 | `hpke.channelRelease` | Signed release notes | Подписанные примечания к выпуску |
-| `hpke.channelSource` | Source code (rebuild to compare) | Исходный код (для сравнения пересоберите) |
-| `hpke.channelOnion` | Tor mirror | Зеркало Тора |
+| `hpke.channelSource` | Source code (rebuild to compare) | Исходный код (соберите сами и сравните) |
+| `hpke.channelOnion` | Tor mirror | Зеркало в Tor |
 | `hpke.dnsHeading` | Verify via DNS | Проверка через DNS |
-| `hpke.dnsBody` | Look the pin up yourself in a terminal, through your own DNS resolver - a path that doesn't run through this site or its CDN. The answer should contain the same fingerprints shown above. (If it returns nothing, the operator may not have published the record yet; use the signed release instead.) | Найдите PIN-код самостоятельно в терминале, используя свой собственный DNS-сервер - путь, который не проходит через этот сайт или его CDN. Ответ должен содержать те же отпечатки, что и выше. (Если он ничего не возвращает, возможно, оператор еще не опубликовал запись; используйте вместо этого подписанный релиз.) |
-| `hpke.dnsCommand` | Run this in a terminal | Выполните это в терминале. |
-| `hpke.dnsExpected` | It should return | Оно должно вернуться |
-| `hpke.dnsCaveat` | Independent only if your DNS isn't run by the same company as the CDN; a DNSSEC-validating resolver is best. For full assurance, confirm the same values in the signed release too. | Независимый сервер необходим только в том случае, если ваш DNS-сервер управляется не той же компанией, что и CDN; лучше всего использовать DNSSEC-проверяющий резолвер. Для полной уверенности подтвердите одинаковые значения и в подписанном релизе. |
+| `hpke.dnsBody` | Look the pin up yourself in a terminal, through your own DNS resolver - a path that doesn't run through this site or its CDN. The answer should contain the same fingerprints shown above. (If it returns nothing, the operator may not have published the record yet; use the signed release instead.) | Найдите это значение сами в терминале через собственный DNS-резолвер: этот путь не проходит через наш сайт или его CDN. В ответе должны быть те же отпечатки, что и выше. (Если ответ пустой, возможно, оператор ещё не опубликовал запись. Тогда используйте подписанный релиз.) |
+| `hpke.dnsCommand` | Run this in a terminal | Выполните это в терминале |
+| `hpke.dnsExpected` | It should return | Ответ должен быть таким |
+| `hpke.dnsCaveat` | Independent only if your DNS isn't run by the same company as the CDN; a DNSSEC-validating resolver is best. For full assurance, confirm the same values in the signed release too. | Такая проверка независима, только если ваш DNS обслуживает не та же компания, что и CDN. Лучше всего подойдёт резолвер с проверкой DNSSEC. Для полной уверенности сверьте те же значения и в подписанном релизе. |
 | `hpke.verifierExtension` | A verifier browser extension that re-checks this build on every visit is planned, but not available yet. | Планируется выпуск расширения для браузера, которое будет повторно проверять эту сборку при каждом посещении, но пока оно недоступно. |
-| `hpke.verifierExtensionInstall` | Install the verifier extension - it re-checks this build against the published one on every visit (the strongest protection against a tampered page). | Установите расширение для проверки - оно будет перепроверять эту сборку на соответствие опубликованной при каждом посещении (самая надежная защита от подделки страницы). |
-| `hpke.caveat` | This in-page check is a convenience. A tampered page could lie about its own status, so the real proof comes from comparing these values somewhere outside this server, such as the DNS lookup above or a published release. | Эта проверка на странице - удобство. Подделанная страница может искажать свой собственный статус, поэтому реальное доказательство можно получить, сравнив эти значения с данными за пределами этого сервера, например, с результатами DNS-запроса, приведенного выше, или с опубликованным релизом. |
-| `hpke.close` | Close | Закрывать |
+| `hpke.verifierExtensionInstall` | Install the verifier extension - it re-checks this build against the published one on every visit (the strongest protection against a tampered page). | Установите расширение для проверки: при каждом посещении оно сверяет эту сборку с опубликованной (самая надёжная защита от подменённой страницы). |
+| `hpke.caveat` | This in-page check is a convenience. A tampered page could lie about its own status, so the real proof comes from comparing these values somewhere outside this server, such as the DNS lookup above or a published release. | Проверка на этой странице сделана для удобства. Подменённая страница может солгать о своём состоянии, поэтому настоящим доказательством будет только сравнение этих значений где-то вне этого сервера, например через DNS-запрос выше или опубликованный релиз. |
+| `hpke.close` | Close | Закрыть |
 
 ## `deviceRevoke` — The disconnect-a-device confirmation dialog.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `deviceRevoke.title` | Revoke this device? | Отозвать это устройство? |
-| `deviceRevoke.body` | The device ending …{suffix} will be disconnected and its slot freed. It can reconnect later by re-importing your subscription URL. | Устройство, оканчивающееся на … {suffix} будет отключено, и его слот освободится. Позже его можно будет повторно подключить, повторно импортировав URL-адрес вашей подписки. |
-| `deviceRevoke.confirm` | Revoke device | Отменить устройство |
-| `deviceRevoke.working` | Revoking… | Отмена… |
+| `deviceRevoke.title` | Revoke this device? | Отключить это устройство? |
+| `deviceRevoke.body` | The device ending …{suffix} will be disconnected and its slot freed. It can reconnect later by re-importing your subscription URL. | Устройство, которое заканчивается на …{suffix}, будет отключено, и его место освободится. Позже оно сможет подключиться снова, если заново импортировать ссылку подписки. |
+| `deviceRevoke.confirm` | Revoke device | Отключить устройство |
+| `deviceRevoke.working` | Revoking… | Отключение… |
 
 ## `status` — Miscellaneous strings.
 
@@ -1099,200 +1149,222 @@ review.
 | `status.incidentsPast` | Past incidents | Прошлые инциденты |
 | `status.report` | Report a problem | Сообщить о проблеме |
 
-## `switchServer` — Miscellaneous strings. *(20 missing)*
+## `switchServer` — Miscellaneous strings.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `switchServer.action` | Switch server | ⚠️ **MISSING** |
-| `switchServer.title` | Move to another server in the same location? | ⚠️ **MISSING** |
-| `switchServer.body` | For when your current server is the problem - blocked, slow, or unreliable. We move your key to a different server in the same location; your subscription URL stays the same, so there is nothing to re-import. | ⚠️ **MISSING** |
-| `switchServer.bodyWithServer` | For when your current server is the problem - blocked, slow, or unreliable. We move your key off {server} to a different server in the same location; your subscription URL stays the same, so there is nothing to re-import. | ⚠️ **MISSING** |
-| `switchServer.reasonLegend` | What's wrong with your current server? | ⚠️ **MISSING** |
-| `switchServer.reasonSlow` | It's slow | ⚠️ **MISSING** |
-| `switchServer.reasonBlocked` | It's blocked where I am | ⚠️ **MISSING** |
-| `switchServer.reasonDisconnects` | It keeps disconnecting | ⚠️ **MISSING** |
-| `switchServer.reasonOther` | Something else | ⚠️ **MISSING** |
-| `switchServer.point1` | Your apps pick up the new server on their next refresh | ⚠️ **MISSING** |
-| `switchServer.point2` | Your account and the data you have left are unchanged | ⚠️ **MISSING** |
-| `switchServer.point3` | If your key has to be recreated on another server, your devices reconnect and register again | ⚠️ **MISSING** |
-| `switchServer.confirm` | Move my key | ⚠️ **MISSING** |
-| `switchServer.working` | Moving… | ⚠️ **MISSING** |
-| `switchServer.done` | Your key has moved to a different server. | ⚠️ **MISSING** |
-| `switchServer.failed` | Could not move your key | ⚠️ **MISSING** |
-| `switchServer.vsNewKey` | If the subscription URL itself stopped working everywhere, or you think someone else has it, use "Create a new key" instead - that replaces the URL. | ⚠️ **MISSING** |
-| `switchServer.actionIn` | Switch server in {location} | ⚠️ **MISSING** |
-| `switchServer.titleIn` | Move to another server in {location}? | ⚠️ **MISSING** |
-| `switchServer.vsLocation` | Want to connect from a different city instead? Use "Switch location". | ⚠️ **MISSING** |
+| `switchServer.action` | Switch server | Сменить сервер |
+| `switchServer.title` | Move to another server in the same location? | Перейти на другой сервер в той же локации? |
+| `switchServer.body` | For when your current server is the problem - blocked, slow, or unreliable. We move your key to a different server in the same location; your subscription URL stays the same, so there is nothing to re-import. | Это поможет, если проблема в текущем сервере: он заблокирован, медленный или работает нестабильно. Мы перенесём ваш ключ на другой сервер в той же локации. Ссылка подписки останется прежней, поэтому заново импортировать ничего не нужно. |
+| `switchServer.bodyWithServer` | For when your current server is the problem - blocked, slow, or unreliable. We move your key off {server} to a different server in the same location; your subscription URL stays the same, so there is nothing to re-import. | Это поможет, если проблема в текущем сервере: он заблокирован, медленный или работает нестабильно. Мы перенесём ваш ключ с сервера {server} на другой сервер в той же локации. Ссылка подписки останется прежней, поэтому заново импортировать ничего не нужно. |
+| `switchServer.reasonLegend` | What's wrong with your current server? | Что не так с текущим сервером? |
+| `switchServer.reasonSlow` | It's slow | Он медленный |
+| `switchServer.reasonBlocked` | It's blocked where I am | Он заблокирован там, где я нахожусь |
+| `switchServer.reasonDisconnects` | It keeps disconnecting | Соединение постоянно обрывается |
+| `switchServer.reasonOther` | Something else | Другое |
+| `switchServer.point1` | Your apps pick up the new server on their next refresh | Приложения получат новый сервер при следующем обновлении |
+| `switchServer.point2` | Your account and the data you have left are unchanged | Аккаунт и оставшийся трафик не изменятся |
+| `switchServer.point3` | If your key has to be recreated on another server, your devices reconnect and register again | Если ключ придётся заново создать на другом сервере, ваши устройства переподключатся и снова зарегистрируются |
+| `switchServer.confirm` | Move my key | Перенести ключ |
+| `switchServer.working` | Moving… | Переносим… |
+| `switchServer.done` | Your key has moved to a different server. | Ваш ключ перенесён на другой сервер. |
+| `switchServer.failed` | Could not move your key | Не удалось перенести ключ |
+| `switchServer.vsNewKey` | If the subscription URL itself stopped working everywhere, or you think someone else has it, use "Create a new key" instead - that replaces the URL. | Если сама ссылка подписки перестала работать везде или вы думаете, что она есть у кого-то ещё, нажмите «Создать новый ключ»: тогда ссылка будет заменена. |
+| `switchServer.actionIn` | Switch server in {location} | Сменить сервер в локации {location} |
+| `switchServer.titleIn` | Move to another server in {location}? | Перейти на другой сервер в локации {location}? |
+| `switchServer.vsLocation` | Want to connect from a different city instead? Use "Switch location". | Хотите подключаться через другой город? Нажмите «Сменить локацию». |
 
-## `report` — Miscellaneous strings. *(20 missing)*
-
-| Key | English | Russian (Русский) |
-| --- | --- | --- |
-| `report.action` | Report issue | ⚠️ **MISSING** |
-| `report.title` | Report a connection problem | ⚠️ **MISSING** |
-| `report.body` | Tell us what's going wrong. Nothing about your key or account changes. | ⚠️ **MISSING** |
-| `report.reasonLegend` | What's the problem? | ⚠️ **MISSING** |
-| `report.connectionLegend` | Which connection were you using? | ⚠️ **MISSING** |
-| `report.connectionUnsure` | Not sure | ⚠️ **MISSING** |
-| `report.connectionTwoEntriesHint` | Your app has two entries for each address. If the one marked Encrypted does not connect, try the other one before you report. | ⚠️ **MISSING** |
-| `report.reasonCantConnect` | I can't connect at all | ⚠️ **MISSING** |
-| `report.reasonSlow` | It connects, but it's very slow | ⚠️ **MISSING** |
-| `report.reasonDisconnects` | It keeps disconnecting | ⚠️ **MISSING** |
-| `report.reasonBlockedSite` | A site or app won't load through the VPN | ⚠️ **MISSING** |
-| `report.reasonAppProblem` | The VPN app itself is giving me trouble | ⚠️ **MISSING** |
-| `report.reasonOther` | Something else | ⚠️ **MISSING** |
-| `report.tellUsMore` | Need to tell us more? Email us: | ⚠️ **MISSING** |
-| `report.nothingChanges` | Reporting changes nothing on your account. If you need a fix right now, try "Switch server" or "Create a new key". | ⚠️ **MISSING** |
-| `report.confirm` | Send report | ⚠️ **MISSING** |
-| `report.working` | Sending… | ⚠️ **MISSING** |
-| `report.done` | Report sent | ⚠️ **MISSING** |
-| `report.doneBody` | Thank you. Reports like this show us where things are breaking. If you need a fix right now, try "Switch server". | ⚠️ **MISSING** |
-| `report.failed` | Could not send the report | ⚠️ **MISSING** |
-
-## `telemetry` — Miscellaneous strings. *(7 missing)*
+## `returnQuestion` — Miscellaneous strings.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `telemetry.sendLabel` | Include connection details | ⚠️ **MISSING** |
-| `telemetry.sendExplainer` | This helps us see patterns, like one network or region blocking us. Only the values shown below are sent. They are not tied to your account, and your IP address is never included. | ⚠️ **MISSING** |
-| `telemetry.countryLabel` | Country | ⚠️ **MISSING** |
-| `telemetry.cityLabel` | City | ⚠️ **MISSING** |
-| `telemetry.asnLabel` | Network (ASN) | ⚠️ **MISSING** |
-| `telemetry.notSet` | Not set | ⚠️ **MISSING** |
-| `telemetry.editHint` | Check these before sending. If you are connected to FreeSocks right now, they may show our server's network instead of yours. Fix anything that looks wrong, or clear it. | ⚠️ **MISSING** |
+| `returnQuestion.title` | Welcome back. One quick question | С возвращением. Один короткий вопрос |
+| `returnQuestion.question` | You have not used this key for a while. What was the main reason? | Вы давно не пользовались этим ключом. Какая была главная причина? |
+| `returnQuestion.answer.couldNotConnect` | I could not get it to connect | Не получалось подключиться |
+| `returnQuestion.answer.stoppedWorking` | It stopped working or kept dropping | Перестало работать или постоянно обрывалось |
+| `returnQuestion.answer.tooSlow` | It was too slow | Было слишком медленно |
+| `returnQuestion.answer.noNeed` | I did not need a VPN for a while | Какое-то время VPN был мне не нужен |
+| `returnQuestion.answer.preferOther` | It worked, but I prefer another VPN | Всё работало, но мне больше нравится другой VPN |
+| `returnQuestion.answer.notSureSafe` | I was not sure it was safe | Были сомнения, что это безопасно |
+| `returnQuestion.answer.other` | Something else | Другое |
+| `returnQuestion.send` | Send answer | Отправить ответ |
+| `returnQuestion.skip` | Skip | Пропустить |
+| `returnQuestion.privacy` | You do not have to answer. We only add your answer to a weekly count. It is not saved with your account. | Отвечать не обязательно. Мы только прибавляем ваш ответ к недельному подсчёту. Он не сохраняется вместе с вашим аккаунтом. |
+| `returnQuestion.failed` | Your answer was not sent. Please try again. | Ваш ответ не отправлен. Пожалуйста, попробуйте снова. |
+| `returnQuestion.thanksTitle` | Thank you | Спасибо |
+| `returnQuestion.thanksBody` | Your answer was counted. | Ваш ответ учтён. |
+| `returnQuestion.helpBody` | If it still does not work, here are some steps to try. | Если всё ещё не работает, попробуйте эти шаги. |
+| `returnQuestion.helpAction` | Get help connecting | Помощь с подключением |
 
-## `direct` — Miscellaneous strings. *(33 missing)*
-
-| Key | English | Russian (Русский) |
-| --- | --- | --- |
-| `direct.coinLabel` | Coin and network | ⚠️ **MISSING** |
-| `direct.coinHint` | Pick the network your wallet or exchange will send on. You pay on this page; you are not sent anywhere else. | ⚠️ **MISSING** |
-| `direct.title` | Send your payment | ⚠️ **MISSING** |
-| `direct.waiting` | Waiting for your payment. This page updates by itself. | ⚠️ **MISSING** |
-| `direct.timeLeft` | Time left | ⚠️ **MISSING** |
-| `direct.methodLabel` | Payment method | ⚠️ **MISSING** |
-| `direct.sendExactly` | Send exactly {amount} {unit} on {network}. | ⚠️ **MISSING** |
-| `direct.networkWarning` | Send only on {network}. Money sent on any other network is lost. | ⚠️ **MISSING** |
-| `direct.lightningOnly` | Pay this invoice from a Lightning wallet. | ⚠️ **MISSING** |
-| `direct.amountLabel` | Amount ({unit}) | ⚠️ **MISSING** |
-| `direct.addressLabel` | {network} address | ⚠️ **MISSING** |
-| `direct.invoiceLabel` | Lightning invoice | ⚠️ **MISSING** |
-| `direct.memoLabel` | Memo / tag | ⚠️ **MISSING** |
-| `direct.memoWarning` | Include this memo (also called tag or destination tag). Without it the payment cannot be matched to you. | ⚠️ **MISSING** |
-| `direct.copyLabel` | Copy {what} | ⚠️ **MISSING** |
-| `direct.qrAddressOnly` | QR has the address only. Enter the amount yourself. | ⚠️ **MISSING** |
-| `direct.qrWithAmount` | QR includes the amount. | ⚠️ **MISSING** |
-| `direct.seenBody` | We have seen your payment. It activates automatically once it confirms. | ⚠️ **MISSING** |
-| `direct.showDetails` | Show payment details | ⚠️ **MISSING** |
-| `direct.expiredTitle` | This payment address has expired | ⚠️ **MISSING** |
-| `direct.expiredBody` | Don't send anything to it. Start again to get a fresh address and amount. | ⚠️ **MISSING** |
-| `direct.startAgain` | Start again | ⚠️ **MISSING** |
-| `direct.hostedFallback` | Prefer the payment provider's own page? | ⚠️ **MISSING** |
-| `direct.hostedFallbackLink` | Open it instead | ⚠️ **MISSING** |
-| `direct.lightning` | Lightning | ⚠️ **MISSING** |
-| `direct.bitcoinOnchain` | Bitcoin (on-chain) | ⚠️ **MISSING** |
-| `direct.allCoins` | All coins | ⚠️ **MISSING** |
-| `direct.needsMemo` | needs memo | ⚠️ **MISSING** |
-| `direct.coinsLoading` | Loading coins… | ⚠️ **MISSING** |
-| `direct.searchLabel` | Search coins | ⚠️ **MISSING** |
-| `direct.searchPlaceholder` | Search {count} coins by name or network | ⚠️ **MISSING** |
-| `direct.noMatch` | No coin matches. Try the coin's name, like USDT, or its network, like Tron. | ⚠️ **MISSING** |
-| `direct.pickedCoin` | Selected: {coin} on {network} | ⚠️ **MISSING** |
-
-## `bot` — Miscellaneous strings. *(51 missing)*
+## `report` — Miscellaneous strings.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `bot.closed` | The FreeSocks gift shop is closed right now. You can still get FreeSocks on our website: {site} | ⚠️ **MISSING** |
-| `bot.welcome` | Buy FreeSocks membership gift codes here.<br><br>Each code adds membership to any FreeSocks account. Redeem it in the app under Account, then Redeem a code. This bot never asks for your account number.<br><br>The official FreeSocks bot is the one linked from {site} | ⚠️ **MISSING** |
-| `bot.buttonBuy` | Buy gift codes | ⚠️ **MISSING** |
-| `bot.buttonPrivacy` | What this bot stores | ⚠️ **MISSING** |
-| `bot.buttonLanguage` | Language | ⚠️ **MISSING** |
-| `bot.buttonBack` | Back | ⚠️ **MISSING** |
-| `bot.chooseLanguage` | Choose a language. | ⚠️ **MISSING** |
-| `bot.chooseDuration` | How long should each code last? | ⚠️ **MISSING** |
-| `bot.chooseQuantity` | How many codes? | ⚠️ **MISSING** |
-| `bot.durationOne` | 1 month | ⚠️ **MISSING** |
-| `bot.durationMany` | {months} months | ⚠️ **MISSING** |
-| `bot.starsAmount` | {stars} Stars | ⚠️ **MISSING** |
-| `bot.orderSummary` | {quantity} x {duration} gift codes | ⚠️ **MISSING** |
-| `bot.failed` | This payment did not go through. Start a new one with /buy. | ⚠️ **MISSING** |
-| `bot.orderNotFound` | That order was not found. Start a new one with /buy. | ⚠️ **MISSING** |
-| `bot.codesTitle` | Your FreeSocks gift codes: | ⚠️ **MISSING** |
-| `bot.codesHelp` | Each code gives {duration} of FreeSocks membership. Redeem it in the app: Account, then Redeem a code. A code works once, and anyone who has it can use it, so share them carefully.<br><br>Save them now, then tap the button below to delete this message from the chat. | ⚠️ **MISSING** |
-| `bot.buttonSaved` | Saved, delete this message | ⚠️ **MISSING** |
-| `bot.buttonRedeem` | Redeem on the website | ⚠️ **MISSING** |
-| `bot.codesGone` | These codes were already shown. If you lost them, contact support and quote order {ref}. | ⚠️ **MISSING** |
-| `bot.deleted` | Deleted. Thank you for supporting FreeSocks. | ⚠️ **MISSING** |
-| `bot.orderRef` | Order {ref} | ⚠️ **MISSING** |
-| `bot.starsTitle` | FreeSocks gift codes | ⚠️ **MISSING** |
-| `bot.starsDescription` | {quantity} x {duration} of FreeSocks membership, as gift codes. | ⚠️ **MISSING** |
-| `bot.starsLabel` | Gift codes | ⚠️ **MISSING** |
-| `bot.starsRefused` | This order can no longer be paid. Start a new one with /buy. | ⚠️ **MISSING** |
-| `bot.privacy` | What this bot stores: for each message Telegram tells it your chat, your Telegram name and your app language. It keeps none of that. It stores only the order (length, number of codes, price and status) under a random reference. The codes are not linked to you or to any FreeSocks account.<br><br>Telegram keeps this chat on its own servers, so delete the codes message once you have saved the codes. Payments are made in Telegram Stars, through Telegram. | ⚠️ **MISSING** |
-| `bot.help` | /buy: buy gift codes<br>/terms: terms of sale<br>/paysupport: help with a payment<br>/language: change the language<br>/privacy: what this bot stores<br><br>Redeem codes in the app or on the website: Account, then Redeem a code. | ⚠️ **MISSING** |
-| `bot.rateLimited` | Too many requests. Wait a minute and try again. | ⚠️ **MISSING** |
-| `bot.error` | Something went wrong. Try again in a moment. | ⚠️ **MISSING** |
-| `bot.unknown` | Use the buttons, or send /buy to start. | ⚠️ **MISSING** |
-| `bot.unavailable` | This is not for sale right now. Start again with /buy. | ⚠️ **MISSING** |
-| `bot.commandBuy` | Buy gift codes | ⚠️ **MISSING** |
-| `bot.commandLanguage` | Change the language | ⚠️ **MISSING** |
-| `bot.commandPrivacy` | What this bot stores | ⚠️ **MISSING** |
-| `bot.commandHelp` | Help | ⚠️ **MISSING** |
-| `bot.buttonAccept` | I accept, pay {amount} | ⚠️ **MISSING** |
-| `bot.buttonTerms` | Terms | ⚠️ **MISSING** |
-| `bot.termsAsk` | Before you pay, read the terms of sale below. The button accepts them and opens a Telegram Stars invoice. | ⚠️ **MISSING** |
-| `bot.terms` | Terms of sale<br><br>1. You are buying gift codes. Each code adds the stated length of FreeSocks membership to the account it is redeemed on.<br>2. Anyone who has a code can redeem it, once. Keep codes private until you use or give them.<br>3. Codes are shown in this chat as soon as the payment is confirmed. If we cannot deliver them, a Stars payment is refunded in full.<br>4. Codes that were delivered cannot be refunded or exchanged. For a payment problem, use /paysupport.<br>5. FreeSocks is provided as it is. Your network may limit how well it works. | ⚠️ **MISSING** |
-| `bot.termsMore` | Full terms: {url} | ⚠️ **MISSING** |
-| `bot.paySupport` | Payment problem? Write to {email} and quote your order reference (the 8 characters this bot showed you). Telegram support and @BotSupport cannot help with purchases made in this bot. | ⚠️ **MISSING** |
-| `bot.paySupportSite` | Payment problem? Contact us through {site} and quote your order reference (the 8 characters this bot showed you). Telegram support and @BotSupport cannot help with purchases made in this bot. | ⚠️ **MISSING** |
-| `bot.starsNotFulfilled` | We could not fulfil this order, so your Stars were refunded in full. | ⚠️ **MISSING** |
-| `bot.starsRefundFailed` | We could not fulfil this order and will return your Stars. Use /paysupport and quote order {ref}. | ⚠️ **MISSING** |
-| `bot.commandTerms` | Terms of sale | ⚠️ **MISSING** |
-| `bot.commandPaySupport` | Help with a payment | ⚠️ **MISSING** |
-| `bot.orderPrice` | Price: {amount} | ⚠️ **MISSING** |
-| `bot.priceChanged` | The price changed. Here is the current price; nothing was charged. | ⚠️ **MISSING** |
-| `bot.deleteFailed` | Telegram could not delete the message just now. Tap the button again in a moment. | ⚠️ **MISSING** |
-| `bot.deleteYourself` | Telegram no longer lets the bot delete that message. Please delete it yourself. | ⚠️ **MISSING** |
+| `report.action` | Report issue | Сообщить о проблеме |
+| `report.title` | Report a connection problem | Сообщить о проблеме с подключением |
+| `report.body` | Tell us what's going wrong. Nothing about your key or account changes. | Расскажите, что не работает. Ваш ключ и аккаунт никак не изменятся. |
+| `report.reasonLegend` | What's the problem? | В чём проблема? |
+| `report.connectionLegend` | Which connection were you using? | Какое подключение вы использовали? |
+| `report.connectionUnsure` | Not sure | Не знаю |
+| `report.connectionTwoEntriesHint` | Your app has two entries for each address. If the one marked Encrypted does not connect, try the other one before you report. | В приложении для каждого адреса есть две записи. Если запись с пометкой Encrypted («зашифровано») не подключается, попробуйте другую, прежде чем сообщать о проблеме. |
+| `report.reasonCantConnect` | I can't connect at all | Совсем не удаётся подключиться |
+| `report.reasonSlow` | It connects, but it's very slow | Подключается, но очень медленно |
+| `report.reasonDisconnects` | It keeps disconnecting | Соединение постоянно обрывается |
+| `report.reasonBlockedSite` | A site or app won't load through the VPN | Сайт или приложение не загружается через VPN |
+| `report.reasonAppProblem` | The VPN app itself is giving me trouble | Проблема в самом VPN-приложении |
+| `report.reasonOther` | Something else | Другое |
+| `report.tellUsMore` | Need to tell us more? Email us: | Хотите рассказать подробнее? Напишите нам: |
+| `report.nothingChanges` | Reporting changes nothing on your account. If you need a fix right now, try "Switch server" or "Create a new key". | Сообщение ничего не меняет в вашем аккаунте. Если решение нужно прямо сейчас, попробуйте «Сменить сервер» или «Создать новый ключ». |
+| `report.confirm` | Send report | Отправить сообщение |
+| `report.working` | Sending… | Отправка… |
+| `report.done` | Report sent | Сообщение отправлено |
+| `report.doneBody` | Thank you. Reports like this show us where things are breaking. If you need a fix right now, try "Switch server". | Спасибо. Такие сообщения показывают нам, где что-то ломается. Если решение нужно прямо сейчас, попробуйте «Сменить сервер». |
+| `report.failed` | Could not send the report | Не удалось отправить сообщение |
 
-## `telegramShop` — Miscellaneous strings. *(13 missing)*
+## `telemetry` — Miscellaneous strings.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `telegramShop.title` | Buy gift codes on Telegram | ⚠️ **MISSING** |
-| `telegramShop.body` | Our Telegram bot sells FreeSocks membership gift codes, paid in Telegram Stars. Each code adds membership to any FreeSocks account, so you can keep it or give it away. | ⚠️ **MISSING** |
-| `telegramShop.officialLabel` | Our only official bot | ⚠️ **MISSING** |
-| `telegramShop.officialNote` | It is linked only from this site, and it never asks for your account number. Ignore any other bot that uses our name. | ⚠️ **MISSING** |
-| `telegramShop.copyHandle` | Copy the bot's username | ⚠️ **MISSING** |
-| `telegramShop.openApp` | Open in Telegram | ⚠️ **MISSING** |
-| `telegramShop.openWeb` | Open t.me link | ⚠️ **MISSING** |
-| `telegramShop.stepsTitle` | How it works | ⚠️ **MISSING** |
-| `telegramShop.step1` | Open the bot and choose a length and how many codes you want. | ⚠️ **MISSING** |
-| `telegramShop.step2` | Accept the terms and pay with Telegram Stars. Your codes appear in the chat. | ⚠️ **MISSING** |
-| `telegramShop.step3` | Redeem a code in FreeSocks: Account, then Redeem a code. | ⚠️ **MISSING** |
-| `telegramShop.privacy` | Telegram sees that you paid. The bot keeps no chat, and the codes are not linked to you or to your Telegram account. | ⚠️ **MISSING** |
-| `telegramShop.compact` | You can also buy gift codes for Telegram Stars in our official bot. | ⚠️ **MISSING** |
+| `telemetry.sendLabel` | Include connection details | Добавить сведения о подключении |
+| `telemetry.sendExplainer` | This helps us see patterns, like one network or region blocking us. Only the values shown below are sent. They are not tied to your account, and your IP address is never included. | Это помогает нам замечать закономерности, например что нас блокирует одна сеть или один регион. Отправляются только значения, показанные ниже. Они не связаны с вашим аккаунтом, и ваш IP-адрес никогда не включается. |
+| `telemetry.countryLabel` | Country | Страна |
+| `telemetry.cityLabel` | City | Город |
+| `telemetry.asnLabel` | Network (ASN) | Сеть (ASN) |
+| `telemetry.notSet` | Not set | Не указано |
+| `telemetry.editHint` | Check these before sending. If you are connected to FreeSocks right now, they may show our server's network instead of yours. Fix anything that looks wrong, or clear it. | Проверьте эти данные перед отправкой. Если вы сейчас подключены к FreeSocks, здесь может быть указана сеть нашего сервера, а не ваша. Исправьте то, что выглядит неверно, или удалите. |
 
-## `switchLocation` — Miscellaneous strings. *(19 missing)*
+## `direct` — Miscellaneous strings.
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
-| `switchLocation.action` | Switch location | ⚠️ **MISSING** |
-| `switchLocation.title` | Switch location | ⚠️ **MISSING** |
-| `switchLocation.body` | Pick where your key connects from. Your subscription URL stays the same, so there is nothing to re-import: your apps pick up the new location on their next refresh. | ⚠️ **MISSING** |
-| `switchLocation.legend` | Move my key to | ⚠️ **MISSING** |
-| `switchLocation.current` | You are here | ⚠️ **MISSING** |
-| `switchLocation.point1` | Your account and the data you have left are unchanged | ⚠️ **MISSING** |
-| `switchLocation.point2` | Your devices reconnect and register again | ⚠️ **MISSING** |
-| `switchLocation.confirm` | Move my key | ⚠️ **MISSING** |
-| `switchLocation.working` | Moving… | ⚠️ **MISSING** |
-| `switchLocation.done` | Your key has moved to {location}. | ⚠️ **MISSING** |
-| `switchLocation.failed` | Could not move your key | ⚠️ **MISSING** |
-| `switchLocation.noOther` | There is no other location to move to right now. | ⚠️ **MISSING** |
-| `switchLocation.memberTitle` | Choosing your location is part of membership | ⚠️ **MISSING** |
-| `switchLocation.memberBody` | Members can move their key to any of our locations, whenever they like. | ⚠️ **MISSING** |
-| `switchLocation.memberBodyFrom` | Your free key stays in {location}. Members can move their key to any of our locations, whenever they like. | ⚠️ **MISSING** |
-| `switchLocation.memberLocations` | Members can also use: {list} | ⚠️ **MISSING** |
-| `switchLocation.memberCta` | See membership | ⚠️ **MISSING** |
-| `switchLocation.serverAlt` | Is your server blocked or slow? Switching to another server in the same location is free. | ⚠️ **MISSING** |
-| `switchLocation.serverAltCta` | Switch server instead | ⚠️ **MISSING** |
+| `direct.coinLabel` | Coin and network | Монета и сеть |
+| `direct.coinHint` | Pick the network your wallet or exchange will send on. You pay on this page; you are not sent anywhere else. | Выберите сеть, через которую будет отправлять ваш кошелёк или биржа. Вы платите на этой странице и никуда больше не переходите. |
+| `direct.title` | Send your payment | Отправьте платёж |
+| `direct.waiting` | Waiting for your payment. This page updates by itself. | Ждём ваш платёж. Эта страница обновляется сама. |
+| `direct.timeLeft` | Time left | Осталось времени |
+| `direct.methodLabel` | Payment method | Способ оплаты |
+| `direct.sendExactly` | Send exactly {amount} {unit} on {network}. | Отправьте ровно {amount} {unit} в сети {network}. |
+| `direct.networkWarning` | Send only on {network}. Money sent on any other network is lost. | Отправляйте только в сети {network}. Деньги, отправленные в любой другой сети, будут потеряны. |
+| `direct.lightningOnly` | Pay this invoice from a Lightning wallet. | Оплатите этот счёт из кошелька Lightning. |
+| `direct.amountLabel` | Amount ({unit}) | Сумма ({unit}) |
+| `direct.addressLabel` | {network} address | Адрес ({network}) |
+| `direct.invoiceLabel` | Lightning invoice | Счёт Lightning |
+| `direct.memoLabel` | Memo / tag | Мемо / тег |
+| `direct.memoWarning` | Include this memo (also called tag or destination tag). Without it the payment cannot be matched to you. | Обязательно укажите это мемо (его также называют тегом или тегом назначения). Без него мы не сможем определить, что платёж ваш. |
+| `direct.copyLabel` | Copy {what} | Скопировать: {what} |
+| `direct.qrAddressOnly` | QR has the address only. Enter the amount yourself. | В QR-коде только адрес. Сумму введите сами. |
+| `direct.qrWithAmount` | QR includes the amount. | В QR-коде уже указана сумма. |
+| `direct.seenBody` | We have seen your payment. It activates automatically once it confirms. | Мы видим ваш платёж. Всё активируется автоматически, как только он подтвердится. |
+| `direct.showDetails` | Show payment details | Показать данные для оплаты |
+| `direct.expiredTitle` | This payment address has expired | Срок действия этого платёжного адреса истёк |
+| `direct.expiredBody` | Don't send anything to it. Start again to get a fresh address and amount. | Ничего на него не отправляйте. Начните заново, чтобы получить новый адрес и сумму. |
+| `direct.startAgain` | Start again | Начать заново |
+| `direct.hostedFallback` | Prefer the payment provider's own page? | Удобнее на странице платёжного сервиса? |
+| `direct.hostedFallbackLink` | Open it instead | Открыть её |
+| `direct.lightning` | Lightning | Lightning |
+| `direct.bitcoinOnchain` | Bitcoin (on-chain) | Bitcoin (ончейн) |
+| `direct.allCoins` | All coins | Все монеты |
+| `direct.needsMemo` | needs memo | нужно мемо |
+| `direct.coinsLoading` | Loading coins… | Загружаем монеты… |
+| `direct.searchLabel` | Search coins | Поиск монет |
+| `direct.searchPlaceholder` | Search {count} coins by name or network | Поиск по названию или сети (монет: {count}) |
+| `direct.noMatch` | No coin matches. Try the coin's name, like USDT, or its network, like Tron. | Ничего не найдено. Введите название монеты, например USDT, или её сеть, например Tron. |
+| `direct.pickedCoin` | Selected: {coin} on {network} | Выбрано: {coin} в сети {network} |
+
+## `bot` — Miscellaneous strings.
+
+| Key | English | Russian (Русский) |
+| --- | --- | --- |
+| `bot.closed` | The FreeSocks gift shop is closed right now. You can still get FreeSocks on our website: {site} | Магазин подарочных кодов FreeSocks сейчас закрыт. Получить FreeSocks по-прежнему можно на нашем сайте: {site} |
+| `bot.welcome` | Buy FreeSocks membership gift codes here.<br><br>Each code adds membership to any FreeSocks account. Redeem it in the app under Account, then Redeem a code. This bot never asks for your account number.<br><br>The official FreeSocks bot is the one linked from {site} | Здесь можно купить подарочные коды членства FreeSocks.<br><br>Каждый код добавляет членство любому аккаунту FreeSocks. Активируйте его в приложении: «Мой аккаунт», затем «Активировать код». Этот бот никогда не спрашивает номер аккаунта.<br><br>Официальный бот FreeSocks только тот, на который ведёт ссылка с {site} |
+| `bot.buttonBuy` | Buy gift codes | Купить подарочные коды |
+| `bot.buttonPrivacy` | What this bot stores | Что хранит этот бот |
+| `bot.buttonLanguage` | Language | Язык |
+| `bot.buttonBack` | Back | Назад |
+| `bot.chooseLanguage` | Choose a language. | Выберите язык. |
+| `bot.chooseDuration` | How long should each code last? | На какой срок нужен каждый код? |
+| `bot.chooseQuantity` | How many codes? | Сколько кодов? |
+| `bot.durationOne` | 1 month | 1 месяц |
+| `bot.durationMany` | {months} months | {months} мес. |
+| `bot.starsAmount` | {stars} Stars | {stars} Telegram Stars |
+| `bot.orderSummary` | {quantity} x {duration} gift codes | Подарочные коды: {quantity} x {duration} |
+| `bot.failed` | This payment did not go through. Start a new one with /buy. | Этот платёж не прошёл. Начните новый: /buy |
+| `bot.orderNotFound` | That order was not found. Start a new one with /buy. | Этот заказ не найден. Начните новый: /buy |
+| `bot.codesTitle` | Your FreeSocks gift codes: | Ваши подарочные коды FreeSocks: |
+| `bot.codesHelp` | Each code gives {duration} of FreeSocks membership. Redeem it in the app: Account, then Redeem a code. A code works once, and anyone who has it can use it, so share them carefully.<br><br>Save them now, then tap the button below to delete this message from the chat. | Каждый код даёт {duration} членства FreeSocks. Активируйте его в приложении: «Мой аккаунт», затем «Активировать код». Код срабатывает один раз, и использовать его может любой, у кого он есть, поэтому делитесь кодами осторожно.<br><br>Сохраните их сейчас, затем нажмите кнопку ниже, чтобы удалить это сообщение из чата. |
+| `bot.buttonSaved` | Saved, delete this message | Коды сохранены, удалить сообщение |
+| `bot.buttonRedeem` | Redeem on the website | Активировать на сайте |
+| `bot.codesGone` | These codes were already shown. If you lost them, contact support and quote order {ref}. | Эти коды уже были показаны. Если вы их потеряли, напишите в поддержку и укажите заказ {ref}. |
+| `bot.deleted` | Deleted. Thank you for supporting FreeSocks. | Удалено. Спасибо, что поддерживаете FreeSocks. |
+| `bot.orderRef` | Order {ref} | Заказ {ref} |
+| `bot.starsTitle` | FreeSocks gift codes | Подарочные коды FreeSocks |
+| `bot.starsDescription` | {quantity} x {duration} of FreeSocks membership, as gift codes. | Членство FreeSocks в виде подарочных кодов: {quantity} x {duration} |
+| `bot.starsLabel` | Gift codes | Подарочные коды |
+| `bot.starsRefused` | This order can no longer be paid. Start a new one with /buy. | Этот заказ больше нельзя оплатить. Начните новый: /buy |
+| `bot.privacy` | What this bot stores: for each message Telegram tells it your chat, your Telegram name and your app language. It keeps none of that. It stores only the order (length, number of codes, price and status) under a random reference. The codes are not linked to you or to any FreeSocks account.<br><br>Telegram keeps this chat on its own servers, so delete the codes message once you have saved the codes. Payments are made in Telegram Stars, through Telegram. | Что хранит этот бот: с каждым сообщением Telegram передаёт ему ваш чат, ваше имя в Telegram и язык приложения. Ничего из этого он не сохраняет. Он хранит только заказ (срок, число кодов, цену и статус) под случайным номером. Коды не связаны ни с вами, ни с каким-либо аккаунтом FreeSocks.<br><br>Telegram хранит этот чат на своих серверах, поэтому удалите сообщение с кодами, как только сохраните коды. Платежи проводятся в Telegram Stars, через Telegram. |
+| `bot.help` | /buy: buy gift codes<br>/terms: terms of sale<br>/paysupport: help with a payment<br>/language: change the language<br>/privacy: what this bot stores<br><br>Redeem codes in the app or on the website: Account, then Redeem a code. | /buy: купить подарочные коды<br>/terms: условия продажи<br>/paysupport: помощь с платежом<br>/language: сменить язык<br>/privacy: что хранит этот бот<br><br>Активируйте коды в приложении или на сайте: «Мой аккаунт», затем «Активировать код». |
+| `bot.rateLimited` | Too many requests. Wait a minute and try again. | Слишком много запросов. Подождите минуту и попробуйте снова. |
+| `bot.error` | Something went wrong. Try again in a moment. | Что-то пошло не так. Попробуйте снова чуть позже. |
+| `bot.unknown` | Use the buttons, or send /buy to start. | Используйте кнопки или отправьте /buy, чтобы начать. |
+| `bot.unavailable` | This is not for sale right now. Start again with /buy. | Сейчас это не продаётся. Начните заново: /buy |
+| `bot.commandBuy` | Buy gift codes | Купить подарочные коды |
+| `bot.commandLanguage` | Change the language | Сменить язык |
+| `bot.commandPrivacy` | What this bot stores | Что хранит этот бот |
+| `bot.commandHelp` | Help | Помощь |
+| `bot.buttonAccept` | I accept, pay {amount} | Принимаю, оплатить {amount} |
+| `bot.buttonTerms` | Terms | Условия |
+| `bot.termsAsk` | Before you pay, read the terms of sale below. The button accepts them and opens a Telegram Stars invoice. | Перед оплатой прочитайте условия продажи ниже. Нажимая кнопку, вы принимаете их и открываете счёт в Telegram Stars. |
+| `bot.terms` | Terms of sale<br><br>1. You are buying gift codes. Each code adds the stated length of FreeSocks membership to the account it is redeemed on.<br>2. Anyone who has a code can redeem it, once. Keep codes private until you use or give them.<br>3. Codes are shown in this chat as soon as the payment is confirmed. If we cannot deliver them, a Stars payment is refunded in full.<br>4. Codes that were delivered cannot be refunded or exchanged. For a payment problem, use /paysupport.<br>5. FreeSocks is provided as it is. Your network may limit how well it works. | Условия продажи<br><br>1. Вы покупаете подарочные коды. Каждый код добавляет указанный срок членства FreeSocks аккаунту, на котором его активируют.<br>2. Активировать код может любой, у кого он есть, и только один раз. Никому не показывайте коды, пока не используете или не подарите их.<br>3. Коды появляются в этом чате сразу после подтверждения платежа. Если мы не сможем их выдать, платёж в Stars возвращается полностью.<br>4. Выданные коды нельзя вернуть или обменять. Если возникла проблема с платежом, используйте /paysupport.<br>5. FreeSocks предоставляется как есть. Ваша сеть может ограничивать качество его работы. |
+| `bot.termsMore` | Full terms: {url} | Полные условия: {url} |
+| `bot.paySupport` | Payment problem? Write to {email} and quote your order reference (the 8 characters this bot showed you). Telegram support and @BotSupport cannot help with purchases made in this bot. | Проблема с платежом? Напишите на {email} и укажите номер заказа (8 символов, которые показал вам этот бот). Поддержка Telegram и @BotSupport не могут помочь с покупками в этом боте. |
+| `bot.paySupportSite` | Payment problem? Contact us through {site} and quote your order reference (the 8 characters this bot showed you). Telegram support and @BotSupport cannot help with purchases made in this bot. | Проблема с платежом? Свяжитесь с нами через {site} и укажите номер заказа (8 символов, которые показал вам этот бот). Поддержка Telegram и @BotSupport не могут помочь с покупками в этом боте. |
+| `bot.starsNotFulfilled` | We could not fulfil this order, so your Stars were refunded in full. | Мы не смогли выполнить этот заказ, поэтому ваши Stars возвращены полностью. |
+| `bot.starsRefundFailed` | We could not fulfil this order and will return your Stars. Use /paysupport and quote order {ref}. | Мы не смогли выполнить этот заказ и вернём ваши Stars. Используйте /paysupport и укажите заказ {ref}. |
+| `bot.commandTerms` | Terms of sale | Условия продажи |
+| `bot.commandPaySupport` | Help with a payment | Помощь с платежом |
+| `bot.orderPrice` | Price: {amount} | Цена: {amount} |
+| `bot.priceChanged` | The price changed. Here is the current price; nothing was charged. | Цена изменилась. Вот текущая цена, деньги не списаны. |
+| `bot.deleteFailed` | Telegram could not delete the message just now. Tap the button again in a moment. | Сейчас Telegram не смог удалить сообщение. Нажмите кнопку ещё раз чуть позже. |
+| `bot.deleteYourself` | Telegram no longer lets the bot delete that message. Please delete it yourself. | Telegram больше не позволяет боту удалить это сообщение. Пожалуйста, удалите его сами. |
+
+## `telegramShop` — Miscellaneous strings.
+
+| Key | English | Russian (Русский) |
+| --- | --- | --- |
+| `telegramShop.title` | Buy gift codes on Telegram | Купить подарочные коды в Telegram |
+| `telegramShop.body` | Our Telegram bot sells FreeSocks membership gift codes, paid in Telegram Stars. Each code adds membership to any FreeSocks account, so you can keep it or give it away. | Наш бот в Telegram продаёт подарочные коды членства FreeSocks за Telegram Stars. Каждый код добавляет членство любому аккаунту FreeSocks, поэтому его можно оставить себе или подарить. |
+| `telegramShop.officialLabel` | Our only official bot | Наш единственный официальный бот |
+| `telegramShop.officialNote` | It is linked only from this site, and it never asks for your account number. Ignore any other bot that uses our name. | Ссылка на него есть только на этом сайте, и он никогда не спрашивает номер аккаунта. Не доверяйте другим ботам, которые используют наше название. |
+| `telegramShop.copyHandle` | Copy the bot's username | Скопировать имя бота |
+| `telegramShop.openApp` | Open in Telegram | Открыть в Telegram |
+| `telegramShop.openWeb` | Open t.me link | Открыть ссылку t.me |
+| `telegramShop.stepsTitle` | How it works | Как это работает |
+| `telegramShop.step1` | Open the bot and choose a length and how many codes you want. | Откройте бота и выберите срок и количество кодов. |
+| `telegramShop.step2` | Accept the terms and pay with Telegram Stars. Your codes appear in the chat. | Примите условия и оплатите через Telegram Stars. Коды появятся в чате. |
+| `telegramShop.step3` | Redeem a code in FreeSocks: Account, then Redeem a code. | Активируйте код в FreeSocks: «Мой аккаунт», затем «Активировать код». |
+| `telegramShop.privacy` | Telegram sees that you paid. The bot keeps no chat, and the codes are not linked to you or to your Telegram account. | Telegram видит, что вы заплатили. Бот не хранит переписку, а коды не связаны ни с вами, ни с вашим аккаунтом Telegram. |
+| `telegramShop.compact` | You can also buy gift codes for Telegram Stars in our official bot. | Подарочные коды можно также купить за Telegram Stars в нашем официальном боте. |
+
+## `switchLocation` — Miscellaneous strings.
+
+| Key | English | Russian (Русский) |
+| --- | --- | --- |
+| `switchLocation.action` | Switch location | Сменить локацию |
+| `switchLocation.title` | Switch location | Сменить локацию |
+| `switchLocation.body` | Pick where your key connects from. Your subscription URL stays the same, so there is nothing to re-import: your apps pick up the new location on their next refresh. | Выберите, через какую локацию подключается ваш ключ. Ссылка подписки останется прежней, поэтому заново импортировать ничего не нужно: приложения получат новую локацию при следующем обновлении. |
+| `switchLocation.legend` | Move my key to | Перенести ключ в локацию |
+| `switchLocation.current` | You are here | Вы здесь |
+| `switchLocation.point1` | Your account and the data you have left are unchanged | Аккаунт и оставшийся трафик не изменятся |
+| `switchLocation.point2` | Your devices reconnect and register again | Ваши устройства переподключатся и снова зарегистрируются |
+| `switchLocation.confirm` | Move my key | Перенести ключ |
+| `switchLocation.working` | Moving… | Переносим… |
+| `switchLocation.done` | Your key has moved to {location}. | Ваш ключ перенесён в локацию {location}. |
+| `switchLocation.failed` | Could not move your key | Не удалось перенести ключ |
+| `switchLocation.noOther` | There is no other location to move to right now. | Сейчас нет другой локации, в которую можно перейти. |
+| `switchLocation.memberTitle` | Choosing your location is part of membership | Выбор локации входит в членство |
+| `switchLocation.memberBody` | Members can move their key to any of our locations, whenever they like. | Участники могут перенести ключ в любую из наших локаций, когда захотят. |
+| `switchLocation.memberBodyFrom` | Your free key stays in {location}. Members can move their key to any of our locations, whenever they like. | Ваш бесплатный ключ остаётся в локации {location}. Участники могут перенести ключ в любую из наших локаций, когда захотят. |
+| `switchLocation.memberLocations` | Members can also use: {list} | Участникам также доступны: {list} |
+| `switchLocation.memberCta` | See membership | Подробнее о членстве |
+| `switchLocation.serverAlt` | Is your server blocked or slow? Switching to another server in the same location is free. | Ваш сервер заблокирован или медленный? Перейти на другой сервер в той же локации можно бесплатно. |
+| `switchLocation.serverAltCta` | Switch server instead | Сменить сервер |

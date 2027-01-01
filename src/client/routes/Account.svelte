@@ -65,6 +65,7 @@
   import { copyText, subscriptionDisplayUrl } from '../lib/utils';
   import { apiClient, ApiCallError } from '../lib/api';
   import { apiErrorMessage } from '../lib/errors';
+  import { tierText } from '../lib/tierCopy';
   import { clearSessionKey, popUnavailable } from '../lib/pop';
   import { deviceLimitsShown } from '../lib/tiers';
   import { memberCountry } from '../lib/mirrorSuggestion';
@@ -597,10 +598,10 @@
       void qc.invalidateQueries({ queryKey: queryKeys.subscriptionContent });
       // The new key may live on a different node/location.
       void qc.invalidateQueries({ queryKey: queryKeys.nodeStatus });
-      liveMessage = t('account.switchSuccessTitle', { tier: result.tier.name });
+      liveMessage = t('account.switchSuccessTitle', { tier: tierText(result.tier.name) });
       // The backend switch carries the subToken forward — same fronted URL,
       // now serving the new backend's config; nothing to re-import.
-      toast.success(t('account.switchSuccessTitle', { tier: result.tier.name }), {
+      toast.success(t('account.switchSuccessTitle', { tier: tierText(result.tier.name) }), {
         description: t('account.switchSuccessBody'),
       });
     },
@@ -648,7 +649,7 @@
       void qc.invalidateQueries({ queryKey: queryKeys.accountUsage });
       void qc.invalidateQueries({ queryKey: queryKeys.me });
       if (result.isCurrent) {
-        toast.success(t('account.refreshWelcome', { tier: result.tierName }));
+        toast.success(t('account.refreshWelcome', { tier: tierText(result.tierName) }));
       } else {
         toast.info(t('account.refreshNoneTitle'), {
           description: t('account.refreshNoneBody'),
@@ -986,7 +987,7 @@
         >
           <span>
             {t('account.tierLabel')}:
-            <strong class="font-bold text-foreground">{data.user.tier.name}</strong>
+            <strong class="font-bold text-foreground">{tierText(data.user.tier.name)}</strong>
           </span>
           {#if data.user.supportId}
             <span aria-hidden="true">·</span>

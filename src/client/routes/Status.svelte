@@ -9,7 +9,7 @@
    * location pre-scrolled).
    */
   import { networkStatusQuery, configQuery } from '../lib/queries';
-  import { t, type MessageKey } from '../lib/i18n/index.svelte';
+  import { getLocale, t, type MessageKey } from '../lib/i18n/index.svelte';
   import { modeTitle } from '../lib/connectionModeCopy';
   import { Skeleton } from '@client/components/ui/skeleton';
   import type { StatusIncident } from '../../shared/contracts/status';
@@ -25,7 +25,7 @@
 
   function fmtTime(isoOrMs: string | number): string {
     const d = new Date(isoOrMs);
-    return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    return d.toLocaleString(getLocale(), { dateStyle: 'medium', timeStyle: 'short' });
   }
 
   // The status API itself failed (its last poll, or every one so far): what

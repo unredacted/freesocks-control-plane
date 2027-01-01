@@ -69,10 +69,13 @@ itself, with `t.finishInProgressScheduledFunctions()` or, under fake timers,
   calls `apiClient` (`src/client/lib/api.ts`), which checks every response against its contract.
   Don't call `fetch()` from a component. After a change, refresh the cache with
   `queryClient.invalidateQueries({ queryKey: queryKeys.X })`.
-- **Words go in `messages/en.json`.** Every string people see is a translation key. Add new keys
-  to English only; the other languages fall back to English until a native speaker translates
-  them. Machine translation isn't used. Native-speaker fixes for Persian, Arabic, Russian and
-  Chinese are very welcome (`bun run i18n:review` produces review sheets).
+- **Words go in `messages/`, in every language.** Every string people see is a translation key. A
+  page shown in another language has no English on it, so a change that adds or rewords a text
+  writes it in English, Persian, Arabic, Russian and Chinese in the same pull request, then runs
+  `bun run i18n:stamp`. Tests fail on a missing translation, on English that changed without its
+  translations, and on words typed straight into a member page. The build uses no translation
+  service. Corrections from people who speak these languages are very welcome
+  (`bun run i18n:review` produces review sheets).
 - **No em-dashes in text people see.** Use a comma, colon or full stop.
 - **Adding a page:** add a branch for its path in `src/client/App.svelte` and link to it with
   `<Link href="/path">`. There's no file-based routing. If the page is public, also add its path

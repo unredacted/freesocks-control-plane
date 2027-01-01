@@ -97,7 +97,7 @@
   createQuery/createMutation in the tree.
 -->
 <ModeWatcher defaultMode="dark" />
-<Toaster richColors position={toasterPosition} {dir} />
+<Toaster richColors position={toasterPosition} {dir} containerAriaLabel={t('app.notifications')} />
 
 <QueryClientProvider client={queryClient}>
   <PopWarm />

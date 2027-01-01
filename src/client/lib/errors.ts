@@ -14,7 +14,7 @@
  */
 import type { ZodError } from 'zod';
 import { ApiCallError } from './api';
-import { t } from './i18n/index.svelte';
+import { getLocale, t } from './i18n/index.svelte';
 
 /**
  * First human-readable issue out of a ZodError - for client-side form
@@ -30,10 +30,10 @@ export function firstIssueMessage(err: ZodError): string {
 
 /**
  * Business-logic codes → catalog keys. Server error messages are English; a
- * member in fa/ar/ru/zh must get a translated string for every code they can
- * realistically hit, so unmapped codes should be the exception (they fall back
- * to the raw server message below). Add here when introducing a member-facing
- * error code.
+ * member in fa/ar/ru/zh must get a translated string, so a code that is not
+ * here shows them the general message (only English and the English-only admin
+ * console show the server's own words). Add here when introducing a
+ * member-facing error code.
  */
 const CODE_MESSAGES: Record<string, () => string> = {
   'auth.unauthenticated': () => t('error.sessionExpired'),
@@ -66,15 +66,37 @@ const CODE_MESSAGES: Record<string, () => string> = {
   'server.no_subscription': () => t('error.generic'),
   'server.unsupported': () => t('error.switchServerUnsupported'),
   'backend.placement_unresolved': () => t('error.backendUnavailable'),
+  'auth.ip_unresolved': () => t('error.networkUnknown'),
+  'billing.ip_unresolved': () => t('error.networkUnknown'),
+  'freetier.ip_unresolved': () => t('error.networkUnknown'),
+  'freetier.cap_reached': () => t('error.freeCapReached'),
+  'rate_limit.country_day': () => t('error.countryDayLimit'),
+  'auth.reauthentication_required': () => t('error.signInAgain'),
+  'session.pop_bind_invalid': () => t('error.sessionExpired'),
+  'account.exists': () => t('error.alreadySignedIn'),
+  'hpke.key_unavailable': () => t('error.serverError'),
+  'billing.disabled': () => t('error.billing'),
+  'billing.unavailable': () => t('error.billing'),
+  'billing.not_configured': () => t('error.billing'),
+  'billing.duration_unavailable': () => t('error.billing'),
+  'mode.fallback_unbound': () => t('error.modeUnavailable'),
+  'exit.none': () => t('error.noBetterLocation'),
   config: () => t('error.captchaUnconfigured'),
   not_found: () => t('error.generic'),
 };
 
+/** Whether the page is in English: the member site in English, or the admin console. */
+function showsServerWords(): boolean {
+  if (getLocale() === 'en') return true;
+  return typeof window !== 'undefined' && window.location.pathname.startsWith('/admin');
+}
+
 export function apiErrorMessage(err: unknown): string {
   if (err instanceof ApiCallError) {
     if (err.status === 0) return t('error.offline');
-    if (err.status === 429) return t('error.rateLimited');
     const code = err.payload.error.code;
+    // A daily limit says so: "wait a minute" would be wrong for it.
+    if (err.status === 429) return (CODE_MESSAGES[code] ?? (() => t('error.rateLimited')))();
     if (code === 'backend.unavailable') return t('error.backendUnavailable');
     if (code.startsWith('auth.captcha')) return t('error.captchaFailed');
     if (
@@ -90,8 +112,9 @@ export function apiErrorMessage(err: unknown): string {
     if (code.startsWith('http.')) {
       return err.status >= 500 ? t('error.serverError') : t('error.generic');
     }
-    // An unmapped, specific server message (e.g. a validation detail) - show it.
-    return err.payload.error.message || t('error.generic');
+    // An unmapped, specific server message (e.g. a validation detail) is English:
+    // show it only where the page is English too.
+    return (showsServerWords() && err.payload.error.message) || t('error.generic');
   }
   return t('error.generic');
 }

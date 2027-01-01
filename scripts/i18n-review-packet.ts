@@ -1,9 +1,9 @@
 /**
- * Generate per-locale native-review packets (translation-review/<locale>.md).
+ * Generate per-locale review sheets (translation-review/<locale>.md).
  *
  * For each non-English locale, emits every message key grouped by namespace
  * with the English source next to the current translation, flagging keys that
- * are MISSING (the app shows English until translated). Reviewers edit the
+ * are MISSING (a test fails until they are translated). Reviewers edit the
  * right-hand column (or write corrections inline); the operator applies them
  * to messages/<locale>.json and re-runs this script to refresh the packets.
  *
@@ -68,15 +68,11 @@ const REVIEW_HEADER = (
 ) => `# FreeSocks translation review — ${name}
 
 Generated from \`messages/en.json\` (source of truth) vs \`messages/${code}.json\`.
-**${missing} of ${total} strings are missing** (the app currently shows English for
-those); the rest are first-pass machine translations that need a native speaker's
-review.
+${missing ? `**${missing} of ${total} strings are missing.**` : `All ${total} strings are translated.`} Corrections from people who speak the language are welcome.
 
 ## How to review
 
-- Fix anything that reads unnatural, wrong, or machine-translated. Earlier MT
-  passes produced real errors (e.g. "Xray" rendered as "X-ray", "proxy" as
-  "malware") — please be suspicious.
+- Fix anything that reads unnatural or wrong.
 - **Keep untranslated:** product/protocol names (FreeSocks, Unredacted, Xray,
   VLESS, Outline, HPKE, QR), app names (Hiddify, Karing, sing-box…), and
   placeholders in braces like \`{count}\`, \`{amount}\`, \`{label}\` (keep them
@@ -125,6 +121,15 @@ function flatten(obj: unknown, prefix = ''): Record<string, string> {
   return out;
 }
 
+/** A translation, or for a number form the language doesn't have, its catch-all form. */
+function translated(loc: Record<string, string>, key: string): string | undefined {
+  const form = key.indexOf(' [');
+  return (
+    loc[key] ??
+    (form > 0 ? loc[key.slice(0, form) + key.slice(form).replace(/=\w+\]/, '=*]')] : undefined)
+  );
+}
+
 const esc = (s: string) => s.replaceAll('|', '\\|').replaceAll('\n', '<br>');
 
 const root = process.cwd();
@@ -135,19 +140,19 @@ mkdirSync(outDir, { recursive: true });
 for (const { code, name, rtl } of LOCALES) {
   const loc = flatten(JSON.parse(readFileSync(join(root, `messages/${code}.json`), 'utf8')));
   const keys = Object.keys(en);
-  const missing = keys.filter((k) => !(k in loc)).length;
+  const missing = keys.filter((k) => translated(loc, k) === undefined).length;
 
   let md = REVIEW_HEADER(name, code, rtl, missing, keys.length);
 
   const namespaces = [...new Set(keys.map((k) => k.split('.')[0]!))];
   for (const ns of namespaces) {
     const nsKeys = keys.filter((k) => k === ns || k.startsWith(`${ns}.`));
-    const nsMissing = nsKeys.filter((k) => !(k in loc)).length;
+    const nsMissing = nsKeys.filter((k) => translated(loc, k) === undefined).length;
     md += `\n## \`${ns}\` — ${NAMESPACE_CONTEXT[ns] ?? 'Miscellaneous strings.'}`;
     md += nsMissing ? ` *(${nsMissing} missing)*\n\n` : '\n\n';
     md += `| Key | English | ${name} |\n| --- | --- | --- |\n`;
     for (const k of nsKeys) {
-      const cur = loc[k];
+      const cur = translated(loc, k);
       md += `| \`${k}\` | ${esc(en[k]!)} | ${cur === undefined ? '⚠️ **MISSING**' : esc(cur)} |\n`;
     }
   }

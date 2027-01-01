@@ -105,11 +105,11 @@
     <div id="app"></div>
     <!--
       JS-required notice. The app is a client-rendered SPA, so with JavaScript
-      disabled #app never mounts and the page is blank. This static <noscript>
-      (our i18n runs in JS, so it can't be localized — English only) turns that
-      scary blank screen into a clear instruction. Self-contained inline styles
-      with a system font + explicit colors so it reads regardless of which theme
-      CSS loaded (theme-init.js can't run, so the document otherwise stays light).
+      disabled #app never mounts and the page is blank. Our i18n runs in JS, so
+      this static <noscript> can't know the reader's language: it says the same
+      thing in all five. Self-contained inline styles with a system font +
+      explicit colors so it reads regardless of which theme CSS loaded
+      (theme-init.js can't run, so the document otherwise stays light).
     -->
     <noscript>
       <div
@@ -130,14 +130,55 @@
         "
       >
         <div style="max-width: 30rem; text-align: center">
-          <h1 style="margin: 0 0 0.75rem; font-size: 1.5rem; font-weight: 700">
-            FreeSocks needs JavaScript
-          </h1>
-          <p style="margin: 0; font-size: 0.95rem; line-height: 1.6; color: #c8c8c8">
-            FreeSocks runs entirely in your browser — your account, keys, and the human-check all
-            happen on your device, with nothing sent to third parties. Please enable JavaScript and
-            reload the page. If you are using Tor, lower the security level for this site.
-          </p>
+          <section lang="en" dir="ltr" style="margin: 0 0 1.5rem">
+            <h2 style="margin: 0 0 0.35rem; font-size: 1.15rem; font-weight: 700">
+              FreeSocks needs JavaScript
+            </h2>
+            <p style="margin: 0; font-size: 0.95rem; line-height: 1.6; color: #c8c8c8">
+              Turn on JavaScript and reload the page. Everything here runs on your device, and
+              nothing is sent to third parties. If you use Tor, lower the security level for this
+              site.
+            </p>
+          </section>
+          <section lang="fa" dir="rtl" style="margin: 0 0 1.5rem">
+            <h2 style="margin: 0 0 0.35rem; font-size: 1.15rem; font-weight: 700">
+              FreeSocks به JavaScript نیاز دارد
+            </h2>
+            <p style="margin: 0; font-size: 0.95rem; line-height: 1.6; color: #c8c8c8">
+              JavaScript را روشن کنید و صفحه را دوباره بارگیری کنید. همه‌چیز در دستگاه شما اجرا
+              می‌شود و چیزی برای دیگران فرستاده نمی‌شود. اگر از Tor استفاده می‌کنید، سطح امنیت را
+              برای این سایت پایین بیاورید.
+            </p>
+          </section>
+          <section lang="ar" dir="rtl" style="margin: 0 0 1.5rem">
+            <h2 style="margin: 0 0 0.35rem; font-size: 1.15rem; font-weight: 700">
+              يحتاج FreeSocks إلى JavaScript
+            </h2>
+            <p style="margin: 0; font-size: 0.95rem; line-height: 1.6; color: #c8c8c8">
+              فعّل JavaScript ثم أعد تحميل الصفحة. كل شيء هنا يعمل على جهازك، ولا يُرسل أي شيء إلى
+              أطراف أخرى. إذا كنت تستخدم Tor، فاخفض مستوى الأمان لهذا الموقع.
+            </p>
+          </section>
+          <section lang="ru" dir="ltr" style="margin: 0 0 1.5rem">
+            <h2 style="margin: 0 0 0.35rem; font-size: 1.15rem; font-weight: 700">
+              Для FreeSocks нужен JavaScript
+            </h2>
+            <p style="margin: 0; font-size: 0.95rem; line-height: 1.6; color: #c8c8c8">
+              Включите JavaScript и обновите страницу. Всё работает на вашем устройстве, третьим
+              лицам ничего не отправляется. Если вы используете Tor, понизьте уровень безопасности
+              для этого сайта.
+            </p>
+          </section>
+          <section lang="zh" dir="ltr" style="margin: 0 0 1.5rem">
+            <h2 style="margin: 0 0 0.35rem; font-size: 1.15rem; font-weight: 700">
+              FreeSocks 需要 JavaScript
+            </h2>
+            <p style="margin: 0; font-size: 0.95rem; line-height: 1.6; color: #c8c8c8">
+              请启用 JavaScript
+              并重新加载页面。所有内容都在你的设备上运行，不会向第三方发送任何信息。如果你使用
+              Tor，请为本网站调低安全级别。
+            </p>
+          </section>
         </div>
       </div>
     </noscript>
