@@ -311,10 +311,13 @@ export function templateTransport(
   return { ...buildTransport(mode, keys, undefined, encryption), tag, port: t.port };
 }
 
+/** The most operations one profile write carries. */
+export const MAX_PATCH_OPS = 16;
+
 /** Validate an op list on its own (shape, names, targets), before any config is read. */
 export function checkPatchOps(ops: readonly PatchOp[]): PatchOp[] {
   if (!Array.isArray(ops) || ops.length === 0) refuse('validation', 'Nothing to change');
-  if (ops.length > 16) refuse('validation', 'Too many changes at once');
+  if (ops.length > MAX_PATCH_OPS) refuse('validation', 'Too many changes at once');
   // A port change and a new transport each have a blast radius of their own
   // (the nodes that must open the port; a tag that must be free backend-wide):
   // each is made on its own.

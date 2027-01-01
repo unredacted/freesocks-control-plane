@@ -4,7 +4,9 @@
  * how a through-node check counts, when a conversion is done or reverts, and
  * whether a name may be offered through a front on a network.
  */
+import { MAX_PATCH_OPS } from '../../backend/patchOps';
 import { ROUTER_PORT_RANGE } from '../../backend/sniRouter';
+import { canonicalIp } from '../ip';
 
 // --- the port --------------------------------------------------------------------------------
 
@@ -250,9 +252,47 @@ export function frontsOffNetwork(
   };
 }
 
-/** Whether a freshly computed guard (node and edge addresses) differs from the one written. */
-export function guardMoved(written: readonly string[], now: readonly string[]): boolean {
-  const a = [...written].sort();
-  const b = [...now].sort();
-  return a.length !== b.length || a.some((x, i) => x !== b[i]);
+const spelled = (a: string): string => canonicalIp(a) ?? a;
+
+/**
+ * What a router's written guard owes, now that the addresses are `now`. Writing
+ * it restarts Xray on every node of the profile, so only an address the guard
+ * LACKS asks for a write (`missing`), and only a node's own asks for one at
+ * once (`urgent`). One it still lists after the address left costs nothing: a
+ * site is never there, and the next write drops it. Compared, and returned, in
+ * an address's one spelling.
+ */
+export function guardOwed(
+  written: readonly string[],
+  now: { nodes: readonly string[]; edges: readonly string[] },
+): { missing: string[]; urgent: boolean } {
+  const has = new Set(written.map(spelled));
+  const lacks = (list: readonly string[]) => list.map(spelled).filter((a) => !has.has(a));
+  const nodes = lacks(now.nodes);
+  const missing = new Set([...nodes, ...lacks(now.edges)]);
+  return { missing: [...missing].sort(), urgent: nodes.length > 0 };
+}
+
+/**
+ * Whether an edge address the guard lacks is written on this pass: in the
+ * operator's hour (`edge.sni.router.guardHourUtc`), or at once when a site the
+ * router dials answers at it (`dialed`), which is what the guard is there for.
+ */
+export function guardDue(
+  owed: { missing: readonly string[]; urgent: boolean },
+  dialed: readonly string[],
+  at: { now: number; hourUtc: number },
+): boolean {
+  if (owed.missing.length === 0) return false;
+  if (owed.urgent || new Date(at.now).getUTCHours() === at.hourUtc) return true;
+  const missing = new Set(owed.missing);
+  return dialed.some((a) => missing.has(spelled(a)));
+}
+
+/** The writes a profile's routers need: as few as the backend's operation limit allows. */
+export function guardBatches<T>(routers: readonly T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < routers.length; i += MAX_PATCH_OPS)
+    out.push(routers.slice(i, i + MAX_PATCH_OPS));
+  return out;
 }

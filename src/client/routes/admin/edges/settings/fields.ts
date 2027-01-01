@@ -986,6 +986,11 @@ export const ENTRY_IDS = {
 } as const;
 
 /** The search entry of one numeric SNI knob (names/lib/sniKnobs.ts), by the knob's id. */
+/** Knobs whose `edge.sni.*` key is not their own name (convex/lib/sniConfig.ts `SNI_KEYS`). */
+const SNI_KNOB_PATHS: Record<string, string> = {
+  autoTestRetryAfterHours: 'autoTest.retryAfterHours',
+  routerGuardHourUtc: 'router.guardHourUtc',
+};
 export const sniKnobEntryId = (knobId: string): string => `sni.knob.${knobId}`;
 
 /** Every row a search can find, in page order. `families` are the server view's client families. */
@@ -1115,7 +1120,7 @@ export function settingEntries(families: readonly string[] = []): SettingEntry[]
     ...KNOBS.map((k): SettingEntry => ({
       id: sniKnobEntryId(k.id),
       group: 'snis',
-      key: `edge.sni.${k.group === 'find' ? 'hunt.' : k.group === 'checks' ? 'vantage.' : ''}${k.key === 'autoTestRetryAfterHours' ? 'autoTest.retryAfterHours' : k.key}`,
+      key: `edge.sni.${k.group === 'find' ? 'hunt.' : k.group === 'checks' ? 'vantage.' : ''}${SNI_KNOB_PATHS[k.key] ?? k.key}`,
       label: k.label,
       helper: k.help,
       keywords: [KNOB_GROUPS.find((g) => g.id === k.group)?.title ?? '', k.unit],

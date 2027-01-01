@@ -35,9 +35,31 @@ import { RETIRE_AFTER_MS } from './lib/edges/sni/router';
 import { routerPending } from './sniRouter';
 import { patchDefaultLocation } from './lib/edges/testing/reads';
 
+/** Where names resolve in the `guard` tests (null: the real sockets). */
+const dns = vi.hoisted(() => ({ answers: null as Record<string, string[]> | null }));
+vi.mock('./lib/edges/sockets', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./lib/edges/sockets')>();
+  return {
+    ...real,
+    socketsOf: (ctx: Parameters<typeof real.socketsOf>[0]) =>
+      dns.answers
+        ? {
+            ...real.socketsOf(ctx),
+            answersOf: async (n: string) => dns.answers![n] ?? [],
+            resolveNames: async (names: string[]) =>
+              names.map((n) => ({ v4: dns.answers![n] ?? [], v6: [] })),
+            dial: async () => ({ ok: false, code: 'q_unreachable' }),
+            inspect: async () => ({ ok: false, code: 'q_unreachable' }),
+          }
+        : real.socketsOf(ctx),
+  };
+});
+
 const modules = import.meta.glob('./**/*.*s');
 type T = TestConvex<typeof schema>;
 const TAG = 'VLESS_RELAY_A';
+/** A second REALITY transport of the same profile (`seed({ twin: true })`). */
+const TWIN = { tag: 'VLESS_RELAY_B', uuid: '33333333-3333-4333-8333-333333333333', port: 8443 };
 
 beforeEach(() => {
   vi.stubEnv('IP_HASH_SALT', 'test-salt');
@@ -47,6 +69,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  dns.answers = null;
 });
 
 interface Panel {
@@ -55,7 +78,7 @@ interface Panel {
   node: { lastStatusChange: string };
 }
 
-function installPanel(): Panel {
+function installPanel(twin = false): Panel {
   const panel: Panel = {
     patches: 0,
     node: { lastStatusChange: 't0' },
@@ -82,6 +105,14 @@ function installPanel(): Panel {
       outbounds: [{ protocol: 'freedom', tag: 'DIRECT' }],
     },
   };
+  if (twin) {
+    const b = structuredClone(panel.config.inbounds[0]);
+    panel.config.inbounds.push({ ...b, tag: TWIN.tag, port: TWIN.port });
+  }
+  const inbounds = [
+    { uuid: INBOUND, tag: TAG },
+    ...(twin ? [{ uuid: TWIN.uuid, tag: TWIN.tag }] : []),
+  ];
   const json = (o: unknown) =>
     new Response(JSON.stringify({ response: o }), {
       headers: { 'content-type': 'application/json' },
@@ -90,7 +121,7 @@ function installPanel(): Panel {
     uuid: PROFILE,
     name: 'Default',
     config: structuredClone(panel.config),
-    inbounds: [{ uuid: INBOUND, tag: TAG }],
+    inbounds,
   });
   vi.stubGlobal(
     'fetch',
@@ -113,7 +144,7 @@ function installPanel(): Panel {
             lastStatusChange: panel.node.lastStatusChange,
             configProfile: {
               activeConfigProfileUuid: PROFILE,
-              activeInbounds: [{ uuid: INBOUND, tag: TAG }],
+              activeInbounds: inbounds,
             },
           },
         ]);
@@ -127,18 +158,35 @@ function installPanel(): Panel {
   return panel;
 }
 
-async function seed(opts: { router?: boolean } = {}) {
+async function seed(opts: { router?: boolean; twin?: boolean } = {}) {
   const router = opts.router ?? true;
   const t = convexTest(schema, modules);
   const serverId = await insertPanelServer(t);
-  const panel = installPanel();
+  const panel = installPanel(opts.twin);
   await t.action(internal.backendObserve.refresh, { backendServerId: serverId });
   await t.mutation(internal.serverAdmin.patchConfig, { patch: { 'manage.enabled': true } });
   await markBackendSetUp(t, serverId);
   await t.mutation(internal.sniFamilies.patchConfig, {
     patch: { enabled: true, routerEnabled: router },
   });
-  const { relayId, listenerIds } = await registerRelay(t, { listeners: [realityListener()] });
+  const { relayId, listenerIds } = await registerRelay(t, {
+    listeners: [
+      realityListener(),
+      ...(opts.twin
+        ? [
+            realityListener({
+              listenerKey: 'b',
+              originPort: TWIN.port,
+              panelBinding: {
+                inboundTag: TWIN.tag,
+                configProfileUuid: PROFILE,
+                configProfileInboundUuid: TWIN.uuid,
+              },
+            }),
+          ]
+        : []),
+    ],
+  });
   const listenerId = listenerIds.a as Id<'relayListeners'>;
   const { edgeId } = await adoptL4Edge(t, relayId, listenerId, { publish: true });
   await t.mutation(internal.sniFamilies.create, {
@@ -172,6 +220,7 @@ async function seed(opts: { router?: boolean } = {}) {
     serverId,
     relayId,
     listenerId,
+    listenerIds,
     edgeId: edgeId as Id<'edges'>,
     bindingId: id as Id<'sniInboundBindings'>,
   };
@@ -463,20 +512,19 @@ describe('convert', () => {
   });
 });
 
+async function turnOn(t: T, bindingId: Id<'sniInboundBindings'>, listenerId: Id<'relayListeners'>) {
+  await t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true });
+  for (const n of ['a.example', 'b.example']) await prove(t, bindingId, listenerId, n);
+  // The fallback's random name is no member's: only its through-node check proves it.
+  await t.mutation(internal.sniRouter.recordChecks, {
+    results: [{ bindingId, listenerId, name: '*', ok: true }],
+  });
+  expect((await t.mutation(internal.sniRouter.advance, { bindingId })).state).toBe('active');
+}
+
 async function activeRouter() {
   const s = await seed();
-  await s.t.action(internal.sniRouter.convert, {
-    bindingId: s.bindingId,
-    acknowledgeUnverified: true,
-  });
-  for (const n of ['a.example', 'b.example']) await prove(s.t, s.bindingId, s.listenerId, n);
-  // The fallback's random name is no member's: only its through-node check proves it.
-  await s.t.mutation(internal.sniRouter.recordChecks, {
-    results: [{ bindingId: s.bindingId, listenerId: s.listenerId, name: '*', ok: true }],
-  });
-  expect((await s.t.mutation(internal.sniRouter.advance, { bindingId: s.bindingId })).state).toBe(
-    'active',
-  );
+  await turnOn(s.t, s.bindingId, s.listenerId);
   return s;
 }
 
@@ -593,32 +641,123 @@ describe('fallback', () => {
 });
 
 describe('guard', () => {
-  test('a node that got another address has the guard written again, names unchanged', async () => {
-    const { t, panel, bindingId } = await activeRouter();
-    // The list's other qualified name goes out first: from then on the names hold still.
-    expect((await t.action(internal.sniRollouts.start, { bindingId })).phase).toBe(
-      'panel_confirmed',
+  /** Noon UTC: not the default hour edges' new addresses wait for. */
+  const NOON = Date.UTC(2026, 11, 1, 12, 10);
+  const clock = (at: number) => vi.useFakeTimers({ now: at, toFake: ['Date'] });
+  const cron = (t: T) => t.action(internal.sniRouterChecks.run, {});
+  const guardOf = async (t: T, id: Id<'sniInboundBindings'>) =>
+    (await bindingOf(t, id))!.router!.guard!;
+
+  /** Every router of the profile active, its names settled, and the clock at noon. */
+  async function guarded(opts: { twin?: boolean } = {}) {
+    const s = await seed(opts);
+    await turnOn(s.t, s.bindingId, s.listenerId);
+    const bindings = [s.bindingId];
+    if (opts.twin) {
+      const twinListener = s.listenerIds.b as Id<'relayListeners'>;
+      await adoptL4Edge(s.t, s.relayId, twinListener, { publish: true, ipv4: '203.0.113.77' });
+      const { id } = await s.t.mutation(internal.sniFamilies.bind, {
+        slug: 'fam',
+        backendSlug: 'panel-a',
+        inboundTag: TWIN.tag,
+      });
+      bindings.push(id as Id<'sniInboundBindings'>);
+      await turnOn(s.t, bindings[1]!, twinListener);
+    }
+    for (const bindingId of bindings) await s.t.action(internal.sniRollouts.start, { bindingId });
+    dns.answers = {};
+    clock(NOON);
+    // Whatever was still owed from setting up goes in now, so each test starts settled.
+    await s.t.action(internal.sniRollouts.refreshGuards, { bindingIds: bindings });
+    return { ...s, bindings, patches: s.panel.patches };
+  }
+  const moveEdge = (t: T, edgeId: Id<'edges'>, v4: string) =>
+    t.run(async (ctx) => {
+      const e = (await ctx.db.get(edgeId))!;
+      await ctx.db.patch(edgeId, { addresses: { ...e.addresses, v4 } });
+    });
+  const finalRules = (panel: Panel, tag: string) =>
+    JSON.stringify(
+      panel.config.outbounds.find((o: { tag: string }) => o.tag === `fcpsni-${tag}-direct`).settings
+        .finalRules,
     );
-    const before = (await bindingOf(t, bindingId))!.router!.guard!;
+
+  test("a node's new address is written at once, names unchanged", async () => {
+    const { t, panel, bindingId, patches } = await guarded();
     await t.run(async (ctx) => {
       const n = (await ctx.db.query('panelNodes').first())!;
       await ctx.db.patch(n._id, { address: '203.0.113.50' });
     });
-    const patches = panel.patches;
-    // Without the guard flag nothing changed for a names rollout.
+    // Nothing changed for a names rollout.
     expect((await t.action(internal.sniRollouts.start, { bindingId })).phase).toBe(
       'nothing_to_change',
     );
-    const out = await t.action(internal.sniRollouts.start, { bindingId, refreshGuard: true });
-    expect(out.phase).toBe('panel_confirmed');
+    await cron(t);
     expect(panel.patches).toBe(patches + 1);
-    const guard = (await bindingOf(t, bindingId))!.router!.guard!;
-    expect(guard).toContain('203.0.113.50');
-    expect(guard).not.toEqual(before);
-    const direct = panel.config.outbounds.find(
-      (o: { tag: string }) => o.tag === `fcpsni-${TAG}-direct`,
-    );
-    expect(JSON.stringify(direct.settings.finalRules)).toContain('203.0.113.50');
+    expect(await guardOf(t, bindingId)).toContain('203.0.113.50');
+    expect(finalRules(panel, TAG)).toContain('203.0.113.50');
+    await cron(t);
+    expect(panel.patches).toBe(patches + 1);
+  });
+
+  test("an edge's new address waits for the operator's hour; one that left is no write", async () => {
+    const { t, panel, bindingId, edgeId, patches } = await guarded();
+    const before = await guardOf(t, bindingId);
+    await moveEdge(t, edgeId, '203.0.113.60');
+    await cron(t);
+    expect(panel.patches).toBe(patches);
+    await t.mutation(internal.sniFamilies.patchConfig, { patch: { routerGuardHourUtc: 12 } });
+    await cron(t);
+    expect(panel.patches).toBe(patches + 1);
+    const after = await guardOf(t, bindingId);
+    expect(after).toContain('203.0.113.60');
+    // The write dropped the address the edge had before.
+    expect(before.every((a) => after.includes(a))).toBe(false);
+
+    await t.run((ctx) => ctx.db.patch(edgeId, { addresses: {} }));
+    await cron(t);
+    expect(panel.patches).toBe(patches + 1);
+  });
+
+  test('a listed site that answers at an edge has it written at once', async () => {
+    const { t, panel, bindingId, edgeId, patches } = await guarded();
+    await moveEdge(t, edgeId, '203.0.113.60');
+    dns.answers = { 'b.example': ['198.51.100.9', '203.0.113.60'] };
+    await cron(t);
+    expect(panel.patches).toBe(patches + 1);
+    expect(await guardOf(t, bindingId)).toContain('203.0.113.60');
+  });
+
+  test('every router of the profile goes into one write, each with its own rollout', async () => {
+    const { t, panel, bindings, edgeId, patches } = await guarded({ twin: true });
+    await t.mutation(internal.sniFamilies.patchConfig, { patch: { routerGuardHourUtc: 12 } });
+    await moveEdge(t, edgeId, '203.0.113.60');
+    await cron(t);
+    expect(panel.patches).toBe(patches + 1);
+    for (const tag of [TAG, TWIN.tag]) expect(finalRules(panel, tag)).toContain('203.0.113.60');
+    const rollouts = await t.run((ctx) => ctx.db.query('sniRollouts').collect());
+    const latest = bindings.map((id) => rollouts.filter((r) => r.bindingId === id).at(-1)!);
+    expect(latest.map((r) => r.phase)).toEqual(['panel_confirmed', 'panel_confirmed']);
+    expect(latest[0]!.opId).toBe(latest[1]!.opId);
+    for (const id of bindings) expect(await guardOf(t, id)).toContain('203.0.113.60');
+    await cron(t);
+    expect(panel.patches).toBe(patches + 1);
+  });
+
+  test('a router that cannot be written holds no other back', async () => {
+    const { t, panel, bindings, edgeId, patches } = await guarded({ twin: true });
+    await t.mutation(internal.sniFamilies.patchConfig, { patch: { routerGuardHourUtc: 12 } });
+    await moveEdge(t, edgeId, '203.0.113.60');
+    await t.run(async (ctx) => {
+      const b = (await ctx.db.get(bindings[1]!))!;
+      const { _id, _creationTime, ...fam } = (await ctx.db.get(b.familyId))!;
+      const off = await ctx.db.insert('sniFamilies', { ...fam, slug: 'off', enabled: false });
+      await ctx.db.patch(b._id, { familyId: off });
+    });
+    await cron(t);
+    expect(panel.patches).toBe(patches + 1);
+    expect(await guardOf(t, bindings[0]!)).toContain('203.0.113.60');
+    expect(await guardOf(t, bindings[1]!)).not.toContain('203.0.113.60');
   });
 });
 

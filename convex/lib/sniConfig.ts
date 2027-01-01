@@ -31,6 +31,13 @@ export interface SniConfig {
    * router already on can still be turned off. Ships off.
    */
   routerEnabled: boolean;
+  /**
+   * `edge.sni.router.guardHourUtc`: the hour (UTC) a router's guard takes an
+   * edge's new address in. Writing it restarts Xray on every node of the
+   * profile, and edges are replaced at any time of day (docs/edges.md "The
+   * guard"). A node's own address, and one a listed site answers at, never wait.
+   */
+  routerGuardHourUtc: number;
   /** Names checked per cron tick (every 5 min). */
   qualifyPerTick: number;
   /** A qualified name is checked again after this long. */
@@ -71,6 +78,7 @@ export const SNI_DEFAULTS: SniConfig = {
   autoConfirm: false,
   autoTestRetryAfterHours: 24,
   routerEnabled: false,
+  routerGuardHourUtc: 0,
   qualifyPerTick: 40,
   requalifyHours: 24,
   suspendAfterFails: 2,
@@ -82,6 +90,7 @@ export const SNI_DEFAULTS: SniConfig = {
 
 export const SNI_BOUNDS = {
   autoTestRetryAfterHours: { min: 0, max: 24 * 30 },
+  routerGuardHourUtc: { min: 0, max: 23 },
   qualifyPerTick: { min: 1, max: 200 },
   requalifyHours: { min: 1, max: 24 * 30 },
   suspendAfterFails: { min: 1, max: 10 },
@@ -95,6 +104,7 @@ export const SNI_KEYS = {
   autoConfirm: 'edge.sni.autoConfirm',
   autoTestRetryAfterHours: 'edge.sni.autoTest.retryAfterHours',
   routerEnabled: 'edge.sni.router.enabled',
+  routerGuardHourUtc: 'edge.sni.router.guardHourUtc',
   qualifyPerTick: 'edge.sni.qualifyPerTick',
   requalifyHours: 'edge.sni.requalifyHours',
   suspendAfterFails: 'edge.sni.suspendAfterFails',
@@ -136,6 +146,12 @@ export async function resolveSniConfig(db: DatabaseReader): Promise<SniConfig> {
       D.autoTestRetryAfterHours,
     ),
     routerEnabled: sanitizeBool(raw.routerEnabled, D.routerEnabled),
+    routerGuardHourUtc: sanitizeInt(
+      raw.routerGuardHourUtc,
+      B.routerGuardHourUtc.min,
+      B.routerGuardHourUtc.max,
+      D.routerGuardHourUtc,
+    ),
     qualifyPerTick: sanitizeInt(
       raw.qualifyPerTick,
       B.qualifyPerTick.min,

@@ -19,6 +19,8 @@ export const SniConfig = z.object({
   autoTestRetryAfterHours: z.number().default(24),
   /** `edge.sni.router.enabled`: a list may carry a per-name cover-site router. Ships off. */
   routerEnabled: z.boolean().default(false),
+  /** `edge.sni.router.guardHourUtc`: the hour (UTC) routers take edges' new addresses in. */
+  routerGuardHourUtc: z.number().default(0),
   qualifyPerTick: z.number(),
   requalifyHours: z.number(),
   suspendAfterFails: z.number(),

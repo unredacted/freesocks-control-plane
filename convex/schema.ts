@@ -3998,7 +3998,7 @@ export default defineSchema({
         drainUntil: v.optional(v.number()),
         routerOnly: v.optional(v.array(v.string())),
         // The guard addresses last written (node and edge addresses): the
-        // `sni-router` cron writes the block again when they move.
+        // `sni-router` cron writes the block again when it lacks one.
         guard: v.optional(v.array(v.string())),
         updatedAt: v.number(),
       }),
