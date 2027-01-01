@@ -3181,7 +3181,8 @@ any point, and never writes twice what it cannot prove:
   says (a provider whose sign-in falters answers one to a good token), or a 403 without a word of
   explanation. When the refused call was the step's first and built nothing, the step is sent
   again after 30, 90 and 180 seconds (`PASSING_REFUSAL_DELAYS_MS`; the run's log says
-  "refused, retry"). Refused every time, the run ends: a 401 on `create_unauthorized`, a bare 403
+  "refused, retry"; each send stamps the step's `startedAt` afresh, so discovery's settle window
+  is the last request's own). Refused every time, the run ends: a 401 on `create_unauthorized`, a bare 403
   on the step's own code. This is decided in the run, so it holds for every provider. **When the refused call was the
   first the provider was sent and built nothing** (the step's own first call, not a poll of a
   request the provider had taken; its outcome lists nothing, the ledger is empty and no other

@@ -894,6 +894,7 @@ describe('a location whose provider refused the create', () => {
     const { t, relayId, oldEdgeId, locationId } = await seed();
     await detectorOn(t, relayId);
 
+    const from = Date.now();
     const r = await drain(t, (await replace(t, relayId, oldEdgeId, 'detector')).rotationId);
     expect(r).toMatchObject({ phase: 'done', outcome: 'published' });
     expect(w.refused).toHaveLength(2);
@@ -901,6 +902,10 @@ describe('a location whose provider refused the create', () => {
     const edge = (await t.query(internal.edges.get, { id: r.toEdgeId! }))!;
     expect(edge).toMatchObject({ publication: 'published', locationId });
     expect(edge.failure).toBeUndefined();
+    // Discovery's settle window runs from the create that was last sent, after
+    // both waits (30 s and 90 s), never from the first refused one.
+    const sentAt = edge.steps.find((x) => x.stepId === 'lb')!.startedAt!;
+    expect(sentAt - from).toBeGreaterThanOrEqual(120_000);
     expect((await t.query(internal.relays.get, { id: relayId }))!.refusedLocations ?? []).toEqual(
       [],
     );

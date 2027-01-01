@@ -565,8 +565,10 @@ export const claimOp = internalMutation({
     // ("has enough time passed that an empty listing proves absence?") is
     // measured from it, so an unstamped step would let a slow compound create
     // be re-run seconds later and allocate a second, orphaned resource.
-    const stamped =
-      kind === 'provision_step' && edge.steps.some((s) => s.stepId === target && !s.startedAt);
+    // Stamped on EVERY claim: a step sent again (a refusal that may pass, a
+    // create confirmed absent) is a new request with a settle window of its
+    // own, and the first try's time would already be past the floor.
+    const stamped = kind === 'provision_step' && edge.steps.some((s) => s.stepId === target);
     await ctx.db.patch(edgeId, {
       currentOp: op,
       ...(stamped
