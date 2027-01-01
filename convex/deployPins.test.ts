@@ -807,6 +807,16 @@ describe('stack privacy defaults', () => {
   });
 });
 
+describe('stack resilience defaults', () => {
+  test('the backend waits out a stalled disk instead of exiting at 30 s', () => {
+    // Unset, Convex gives up on a Postgres call after 30 s and then exits when it
+    // cannot tell whether the write was saved.
+    expect(envOf(services.backend).POSTGRES_TIMEOUT_SECONDS).toBe(
+      '${POSTGRES_TIMEOUT_SECONDS:-120}',
+    );
+  });
+});
+
 describe('stack isolation', () => {
   const longLived = Object.entries(services).filter(([, s]) => s.restart === 'unless-stopped');
   const all = Object.entries(services);
