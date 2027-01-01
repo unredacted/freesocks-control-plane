@@ -10,7 +10,9 @@
  *
  * It resolves and rejects with the shapes superagent produced, so ./sdk.ts reads
  * the same fields as before: `{ data, response: { status, body, text } }` on
- * success, `{ status, statusText, body, response, error }` for an HTTP error,
+ * success, `{ status, statusText, body, response, error }` for an HTTP error
+ * (where an answer that is not JSON keeps its text as the body: superagent's
+ * `{}` would lose the only explanation a gateway's refusal comes with),
  * `{ error: { name, code } }` for a network failure or timeout (`AbortError`).
  *
  * Two things superagent did not do: a redirect is refused (superagent followed
@@ -136,6 +138,15 @@ function headerRecord(h: Headers): Record<string, string> {
   return out;
 }
 
+/** An error answer's body: its JSON whatever content type it was sent under, else its text. */
+function errorBodyOf(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
 /** Install the transport on a client; `fetchImpl` is a test seam. */
 export function useFetchTransport(client: unknown, fetchImpl?: typeof fetch): void {
   const c = client as ApiClientInternals;
@@ -252,7 +263,7 @@ export function useFetchTransport(client: unknown, fetchImpl?: typeof fetch): vo
         throw {
           status: res.status,
           statusText: res.statusText,
-          body: parsed,
+          body: errorBodyOf(text),
           response,
           error: { status: res.status },
         };

@@ -34,7 +34,7 @@ import { defaultLocationRow } from './lib/edges/testing/reads';
 import { upsertSettingRow } from './appSettings';
 import { __setClientCheckLinks } from './edgeClientCheck';
 import { CLIENT_CHECK_FAIL_COOLDOWN_MS, reblockedSoon, selectionContext } from './edgeRotations';
-import { REFUSED_LOCATION_HOLD_MS } from './lib/edges/refusedLocations';
+import { PASSING_REFUSAL_HOLD_MS, REFUSED_LOCATION_HOLD_MS } from './lib/edges/refusedLocations';
 import { TRANSPORT_BLOCKED_HOLD_MS } from './lib/edges/autoReplaceHolds';
 import { checkPublishable } from './relays';
 import { resolveEdgeConfig } from './lib/edgeConfig';
@@ -73,11 +73,12 @@ type Answer = { code: ClientCheckSessionCode; egressIp?: string } | { status: nu
  * client-check service answering `script(engine, address)` for each signed call.
  * `refuseIn`: zones whose load balancer create the provider refuses for good
  * (a quota, as a 400); each refused create's zone is kept in `refused`.
+ * `signIn`: how many creates are answered 401 with an empty body first.
  * `refuseAddress`: the floating address for a created load balancer is refused.
  */
 function world(
   script: (engine: ClientCheckEngine, address: string) => Answer,
-  opts: { refuseIn?: string[]; refuseAddress?: boolean } = {},
+  opts: { refuseIn?: string[]; refuseAddress?: boolean; signIn?: number } = {},
 ) {
   const panelHosts = [
     {
@@ -110,6 +111,10 @@ function world(
     }
     if (c.path === '/1.3/load-balancer' && c.method === 'POST') {
       const zone = (c.body as { zone: string }).zone;
+      if (refused.length < (opts.signIn ?? 0)) {
+        refused.push(zone);
+        return jsonRes({}, 401);
+      }
       if (opts.refuseIn?.includes(zone)) {
         refused.push(zone);
         return jsonRes(
@@ -881,6 +886,63 @@ describe('a location whose provider refused the create', () => {
     });
     await t.action(internal.edgeReconcile.run, {});
     expect((await t.query(internal.edges.get, { id: closed._id }))!.status).toBe('destroyed');
+  });
+
+  test('a 401 that passes costs the run a short wait, not the replacement', async () => {
+    vi.useFakeTimers();
+    const w = world(() => ({ code: 'ok' }), { signIn: 2 });
+    const { t, relayId, oldEdgeId, locationId } = await seed();
+    await detectorOn(t, relayId);
+
+    const from = Date.now();
+    const r = await drain(t, (await replace(t, relayId, oldEdgeId, 'detector')).rotationId);
+    expect(r).toMatchObject({ phase: 'done', outcome: 'published' });
+    expect(w.refused).toHaveLength(2);
+    expect(w.lbs.size).toBe(1);
+    const edge = (await t.query(internal.edges.get, { id: r.toEdgeId! }))!;
+    expect(edge).toMatchObject({ publication: 'published', locationId });
+    expect(edge.failure).toBeUndefined();
+    // Discovery's settle window runs from the create that was last sent, after
+    // both waits (30 s and 90 s), never from the first refused one.
+    const sentAt = edge.steps.find((x) => x.stepId === 'lb')!.startedAt!;
+    expect(sentAt - from).toBeGreaterThanOrEqual(120_000);
+    expect((await t.query(internal.relays.get, { id: relayId }))!.refusedLocations ?? []).toEqual(
+      [],
+    );
+    expect(r.events.map((e) => e.detail)).toContain(
+      'step lb refused, retry 1 in 30 s (HTTP 401, with no explanation)',
+    );
+  });
+
+  test('a 401 on every try ends the run with its status in words, and holds the location for an hour', async () => {
+    vi.useFakeTimers();
+    const w = world(() => ({ code: 'ok' }), { signIn: 99 });
+    const { t, accountId, relayId, oldEdgeId, locationId } = await seed();
+    await detectorOn(t, relayId);
+
+    const from = Date.now();
+    const r = await drain(t, (await replace(t, relayId, oldEdgeId, 'detector')).rotationId);
+    expect(r).toMatchObject({ phase: 'failed', outcome: 'create_unauthorized' });
+    expect(w.refused).toHaveLength(4);
+    expect(r.finishedAt! - from).toBeGreaterThanOrEqual(5 * 60_000);
+    // Nothing was built, nothing is counted, and the address in use stays.
+    const edge = (await t.query(internal.edges.get, { id: r.createdEdgeId! }))!;
+    expect(edge).toMatchObject({
+      status: 'failed',
+      resources: [],
+      failure: { step: 'lb', code: 'create_unauthorized', status: 401 },
+    });
+    const account = (await t.run((ctx) => ctx.db.get(accountId)))!;
+    expect(account).toMatchObject({ allocationsToday: 0, apiFailures: 4, lastApiError: '401' });
+    expect((await t.query(internal.edges.get, { id: oldEdgeId }))!.publication).toBe('published');
+    const [hold] = (await t.query(internal.relays.get, { id: relayId }))!.refusedLocations!;
+    expect(hold).toMatchObject({ locationId, code: 'create_unauthorized', status: 401 });
+    expect(hold!.until - hold!.at).toBe(PASSING_REFUSAL_HOLD_MS);
+    const { items } = await t.query(internal.edgeOperator.attention, {});
+    expect(items.find((i) => i.kind === 'rotation_failed')?.facts.answer).toBe(
+      'HTTP 401, with no explanation',
+    );
+    expect(items.some((i) => i.kind === 'account_api_failing')).toBe(true);
   });
 
   test('every location refused recently: the automatic start is refused as such; a create that succeeds there lifts the hold', async () => {

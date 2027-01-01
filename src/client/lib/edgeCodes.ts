@@ -1153,8 +1153,8 @@ const COPY = {
   location_refused: {
     label: 'A location refused an address',
     explain:
-      "The provider refused to create an address here over a quota or a setting, so this node's automatic work uses another location for a while.",
-    fix: "Read the provider's reason on the failed run and fix the quota or setting. An address you add there by hand lifts the hold.",
+      "The provider refused to create an address here (a quota, a setting, or its sign-in), so this node's automatic work uses another location for a while.",
+    fix: "Read the provider's reason on the failed run and fix what it names. An address you add there by hand lifts the hold.",
   },
   open_lane_empty: {
     label: 'No open address',
@@ -1433,6 +1433,13 @@ const COPY = {
     explain:
       "The provider refused to create this with FCP's settings, so a retry would fail the same way, and this node's automatic work uses another location for a while.",
     fix: "Read the provider's reason and fix the quota, location or template setting it names. Delete the address afterwards if FCP did not remove it.",
+  },
+  // A create answered 401 on every try: about the account's credential, not the request.
+  create_unauthorized: {
+    label: 'Sign-in refused',
+    explain:
+      "The provider refused this account's token each time FCP asked it to create this, over about five minutes, so this node's automatic work leaves the location alone for an hour.",
+    fix: "Test the account's credentials. If they pass, check that the token may create things and the provider's status page, then replace the address again.",
   },
   // Gcore Advanced DDoS protection (gcoreDdos.ts): a provisioning step's stop codes
   // (template `Required`), and the edge page's refusals.

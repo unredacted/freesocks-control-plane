@@ -6,6 +6,8 @@ import {
   l7SelectionAllowed,
   namedSpareWaivesTrust,
   nextFailure,
+  refusalMayPass,
+  refusalWords,
   withProviderAnswer,
   pickAccount,
   pickSlot,
@@ -503,6 +505,24 @@ describe('namedSpareWaivesTrust', () => {
 });
 
 describe('the provider answer on a failed create', () => {
+  test('a refusal always names its status, with or without words', () => {
+    expect(refusalWords(401, undefined)).toBe('HTTP 401, with no explanation');
+    expect(refusalWords(400, 'quota reached')).toBe('HTTP 400: quota reached');
+    expect(refusalWords(undefined, 'the draft does not compile')).toBe(
+      'the draft does not compile',
+    );
+    expect(refusalWords(undefined, undefined)).toBeUndefined();
+    expect(refusalWords(200, undefined)).toBeUndefined();
+  });
+
+  test('a refused sign-in and a bare 403 may pass; a refusal of the request does not', () => {
+    expect(refusalMayPass({ httpStatus: 401, detail: 'bad token' })).toBe(true);
+    expect(refusalMayPass({ httpStatus: 403 })).toBe(true);
+    expect(refusalMayPass({ httpStatus: 403, detail: 'quota' })).toBe(false);
+    expect(refusalMayPass({ httpStatus: 400 })).toBe(false);
+    expect(refusalMayPass({})).toBe(false);
+  });
+
   test('a later failure without its own answer keeps the last one; a new answer replaces it', () => {
     const refused = {
       step: 'backend',

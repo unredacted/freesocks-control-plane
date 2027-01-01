@@ -80,7 +80,7 @@ import {
 } from './edgeVerification';
 import { listenersOf } from './relayListeners';
 import { accountTested, certificateRefusalFor } from './edgeProviderAccounts';
-import { isTerminalPhase, withProviderAnswer } from './lib/edges/rotation';
+import { isTerminalPhase, refusalWords, withProviderAnswer } from './lib/edges/rotation';
 import { admitted, assertAdmission } from './lib/edges/maintenance';
 import { defaultLocationOf } from './edgeLocations';
 import {
@@ -1786,7 +1786,7 @@ export const onRotationTerminal = internalMutation({
     // refused brings its words along (the edge's `failure.detail`, redacted and
     // scrubbed of its names), so the sheet can say why.
     const created = rot.createdEdgeId ? await ctx.db.get(rot.createdEdgeId) : null;
-    const providerAnswer = created?.failure?.detail;
+    const providerAnswer = refusalWords(created?.failure?.status, created?.failure?.detail);
     const need =
       rot.phase === 'done' && rot.kind === 'publish'
         ? { code: 'coverage_incomplete', detail: `${key}: ${outcome}` }

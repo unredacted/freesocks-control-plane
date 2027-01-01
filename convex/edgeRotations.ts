@@ -115,6 +115,10 @@ import {
   isSpareProvision,
   nextFailure,
   providerAnswerOf,
+  CREATE_UNAUTHORIZED,
+  PASSING_REFUSAL_DELAYS_MS,
+  refusalMayPass,
+  refusalWords,
   withProviderAnswer,
   type AccountCandidate,
   type RotationEvent,
@@ -130,6 +134,7 @@ import {
 } from './lib/edges/setState';
 import { coverageDeficit } from './lib/edges/providerSet';
 import {
+  PASSING_REFUSAL_HOLD_MS,
   REFUSED_LOCATION_HOLD_MS,
   refusedLocationsOf,
   withoutRefusedLocation,
@@ -2353,8 +2358,16 @@ const advanceEvent = v.union(
      * The provider refused the new edge's create for good (`refusedCreate`):
      * its location is held on the node for automatic work. `nothingBuilt`:
      * the ledger is empty, so the edge is closed instead of needing an operator.
+     * `mayPass`: refused on every try, but not over the request itself
+     * (`refusalMayPass`), so the location is held for a shorter while.
      */
-    refused: v.optional(v.object({ status: v.optional(v.number()), nothingBuilt: v.boolean() })),
+    refused: v.optional(
+      v.object({
+        status: v.optional(v.number()),
+        nothingBuilt: v.boolean(),
+        mayPass: v.optional(v.boolean()),
+      }),
+    ),
   }),
   v.object({ type: v.literal('rolled_back') }),
   v.object({ type: v.literal('quarantine'), reason: v.string() }),
@@ -2769,7 +2782,9 @@ export const advance = internalMutation({
                       ? { status: event.refused.status }
                       : {}),
                     at: now,
-                    until: now + REFUSED_LOCATION_HOLD_MS,
+                    until:
+                      now +
+                      (event.refused?.mayPass ? PASSING_REFUSAL_HOLD_MS : REFUSED_LOCATION_HOLD_MS),
                   },
                   now,
                 ),
@@ -5585,6 +5600,31 @@ async function phaseProvisioning(ctx: ActionCtx, c: Ctx) {
         ...(changed ? { waitCode: code } : {}),
       });
     } else if (out.refused) {
+      // A refusal that is not about what was asked (the sign-in was refused, or
+      // a bare 403) may pass: the step, which built nothing, is sent again a
+      // few times before the run gives up. Never from a poll: the provider took
+      // that request already.
+      const mayPass = pending.state === 'pending' && refusalMayPass(out);
+      const retryIn =
+        mayPass && out.resources.length === 0
+          ? PASSING_REFUSAL_DELAYS_MS[pending.attempt]
+          : undefined;
+      if (retryIn !== undefined) {
+        const attempt = pending.attempt + 1;
+        await settle(opId, {
+          stepPatch: { stepId: pending.stepId, state: 'pending', opRef: null, attempt },
+          waiting: null,
+        });
+        await advanceCall(ctx, r._id, sv, {
+          type: 'progress',
+          delayMs: retryIn,
+          // Not worded as the run's answer (`withProviderAnswer`): should a later
+          // step fail, this passed refusal is not its reason.
+          detail: `step ${pending.stepId} refused, retry ${attempt} in ${retryIn / 1000} s (${refusalWords(out.httpStatus, out.detail)})`,
+        });
+        return;
+      }
+      const code = mayPass && out.httpStatus === 401 ? CREATE_UNAUTHORIZED : out.code;
       // The provider refused what FCP built (a draft that does not compile):
       // the same call would be refused again, so the run ends on its code now,
       // not after every retry as `step_retries_exhausted`. What was built stays
@@ -5612,7 +5652,7 @@ async function phaseProvisioning(ctx: ActionCtx, c: Ctx) {
         addResources: out.resources,
         failure: {
           step: pending.stepId,
-          code: out.code,
+          code,
           ...(out.httpStatus !== undefined ? { status: out.httpStatus } : {}),
           ...(out.detail ? { detail: out.detail } : {}),
         },
@@ -5621,11 +5661,12 @@ async function phaseProvisioning(ctx: ActionCtx, c: Ctx) {
       });
       await advanceCall(ctx, r._id, sv, {
         type: 'fail',
-        code: out.code ?? 'step_refused',
-        detail: withProviderAnswer(pending.stepId, out.detail),
+        code: code ?? 'step_refused',
+        detail: withProviderAnswer(pending.stepId, refusalWords(out.httpStatus, out.detail)),
         rollback: false,
         refused: {
           nothingBuilt,
+          ...(mayPass ? { mayPass } : {}),
           ...(out.httpStatus !== undefined ? { status: out.httpStatus } : {}),
         },
       });

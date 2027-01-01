@@ -123,6 +123,15 @@ describe('the request', () => {
     });
   });
 
+  test('a non-200 keeps what the gateway said', async () => {
+    const f = (async () =>
+      new Response('blocked by policy', { status: 403 })) as unknown as typeof fetch;
+    await expect(client(f).DescribeZones({} as never)).rejects.toMatchObject({
+      httpCode: 403,
+      message: 'blocked by policy',
+    });
+  });
+
   test('a redirect is not followed: it rejects as a non-200, after one request', async () => {
     let calls = 0;
     const f = (async () => {

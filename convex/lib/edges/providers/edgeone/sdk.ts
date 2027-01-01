@@ -290,11 +290,17 @@ export function toEdgeOneError(
   if (!tencentCode) {
     // No API answer: an HTTP status from a gateway, or a transport failure.
     const status = typeof e.httpCode === 'number' ? e.httpCode : undefined;
-    const timedOut = /timeout|timed out|aborted/i.test(message) || e.name === 'AbortError';
+    const timedOut =
+      status === undefined &&
+      (/timeout|timed out|aborted/i.test(message) || e.name === 'AbortError');
     return toProviderError(
       'edgeone',
       step,
-      { status, name: timedOut ? 'TimeoutError' : 'Error', message: '' },
+      {
+        status,
+        name: timedOut ? 'TimeoutError' : 'Error',
+        message: status === undefined ? '' : message,
+      },
       secrets,
     );
   }

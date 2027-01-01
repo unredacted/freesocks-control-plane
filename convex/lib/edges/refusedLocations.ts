@@ -9,6 +9,7 @@
  *
  * Exports:
  *   REFUSED_LOCATION_HOLD_MS          how long automatic work keeps away
+ *   PASSING_REFUSAL_HOLD_MS           the same, after a refusal that may pass
  *   refusedLocationsOf(relay, now)    the location ids held on this node
  *   withRefusedLocation(list, entry)  the list after a refusal (later end wins)
  *   withoutRefusedLocation(list, id)  the list once a create there succeeded
@@ -20,6 +21,12 @@ type Entry = NonNullable<Relay['refusedLocations']>[number];
 
 /** Six hours: long enough to stop a retry loop, short enough to notice a raised quota. */
 export const REFUSED_LOCATION_HOLD_MS = 6 * 3_600_000;
+/**
+ * One hour after a refusal that is not about the request (`refusalMayPass`: the
+ * sign-in was refused): it ends when the provider recovers or the token is
+ * replaced, and a blocked address should not wait six hours for that.
+ */
+export const PASSING_REFUSAL_HOLD_MS = 3_600_000;
 
 /** The location ids automatic work keeps away from on this node now. */
 export function refusedLocationsOf(

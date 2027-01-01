@@ -960,6 +960,7 @@ function refusedCreate(e: unknown, resources: ChildResource[]): StepOutcome | nu
     resources,
     code: e.meta.code === 'cname_already_exists' ? 'alias_in_use' : (e.meta.code ?? 'refused'),
     refused: true,
+    httpStatus: status,
     ...(detail ? { detail } : {}),
   };
 }

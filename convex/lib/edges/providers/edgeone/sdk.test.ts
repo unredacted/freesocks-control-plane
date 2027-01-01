@@ -93,6 +93,10 @@ describe('edgeone error reduction', () => {
         message: 'bad gateway',
       }).meta,
     ).toMatchObject({ status: 502, retryable: true });
+    const gateway = (message: string) =>
+      refusalOf(toEdgeOneError('domain', 'CreateAccelerationDomain', { httpCode: 401, message }));
+    expect(gateway('sign-in service down')).toBe('sign-in service down');
+    expect(gateway('{}')).toBeUndefined();
     expect(
       toEdgeOneError('domain-list', 'DescribeAccelerationDomains', { message: 'socket hang up' })
         .meta.code,

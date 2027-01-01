@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { errorBlob, jsonRes, mockFetch, type Captured } from '../../testing/mockFetch';
+import { EdgeProviderError, refusalOf } from '../http';
 import type { CloudflareDnsConfig } from '../types';
 import {
   CLOUDFLARE_API_VERSION,
@@ -41,6 +42,32 @@ const cfg: CloudflareDnsConfig = {
 };
 
 const HOSTNAME = 'k7m2x9qp4n3f.example.net';
+
+describe('a refused create without the usual envelope', () => {
+  const create = (res: () => Response) => {
+    mockFetch(res);
+    return cloudflareDnsClient({ ...cfg, apiToken: 'SECRET_CF_TOKEN' })
+      .createRecord({
+        type: 'A',
+        name: HOSTNAME,
+        content: '198.51.100.7',
+        proxied: true,
+        comment: 'c',
+      })
+      .catch((e: unknown) => e);
+  };
+
+  test('keeps the words of a gateway answer, and claims none for an empty one', async () => {
+    const said = await create(() => new Response('denied at 198.51.100.7', { status: 401 }));
+    expect(refusalOf(said)).toBe('denied at [address]');
+    for (const body of ['', '{}']) {
+      const none = await create(() => new Response(body, { status: 401 }));
+      expect((none as EdgeProviderError).meta.status).toBe(401);
+      expect(refusalOf(none)).toBeUndefined();
+    }
+    expect(refusalOf(await create(() => jsonRes({}, 401)))).toBeUndefined();
+  });
+});
 
 describe('cloudflare dns client: request shapes', () => {
   test('createRecord posts a proxied record with ttl 1 and the ownership comment', async () => {
