@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { CheckMark } from '@shared/contracts/servers';
+import type { CountryLineWords } from '../../edges/lib/statusWords';
 import {
   addressMatrix,
   checkMatrix,
@@ -106,7 +107,7 @@ describe('how a country sees it', () => {
           label: 'Works',
           tone: 'success',
           reason: null,
-          from: null,
+          from: 'From its own checks',
           checked: null,
           conflict: null,
         },
@@ -118,7 +119,7 @@ describe('how a country sees it', () => {
           label: 'Blocked for 3 h',
           tone: 'danger',
           reason: 'The handshake fails.',
-          from: null,
+          from: 'From its own checks',
           checked: null,
           conflict: null,
         },
@@ -129,6 +130,37 @@ describe('how a country sees it', () => {
       { country: 'IR', tone: 'ok', label: 'Reachable', detail: '5 checks passed · 5 networks' },
       { country: 'CN', tone: 'bad', label: 'Blocked for 3 h', detail: 'The handshake fails.' },
     ]);
+  });
+
+  test('a country that is not decided says why beside the counts', () => {
+    const words = (over: Partial<CountryLineWords>): CountryLineWords => ({
+      country: 'TR',
+      label: 'Not known',
+      tone: 'muted',
+      reason: 'Too few vantages or networks there answered to decide.',
+      from: null,
+      checked: null,
+      conflict: null,
+      ...over,
+    });
+    const round = { ok: 2, fail: 0, networks: 2 };
+    const detail = (over: Partial<CountryLineWords>, r: typeof round | null = round) =>
+      seenRows([{ words: words(over), round: r }])[0]!.detail;
+    // Every check passed and it is still not known: the counts alone read as a contradiction.
+    expect(detail({})).toBe(
+      '2 checks passed · 2 networks. Too few vantages or networks there answered to decide.',
+    );
+    expect(detail({}, null)).toBe('Too few vantages or networks there answered to decide.');
+    expect(detail({ reason: null })).toBe('2 checks passed · 2 networks');
+    // Decided: the counts alone, as before.
+    expect(
+      detail({
+        label: 'Blocked for 3 h',
+        tone: 'danger',
+        reason: 'The handshake fails.',
+        from: 'From its own checks',
+      }),
+    ).toBe('2 checks passed · 2 networks');
   });
 });
 

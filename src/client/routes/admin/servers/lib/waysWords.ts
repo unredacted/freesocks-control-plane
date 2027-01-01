@@ -119,7 +119,7 @@ export interface SeenRow {
   tone: WayTone;
   /** "Reachable", "Blocked for 41 min", "Not checked yet". */
   label: string;
-  /** "1 of 4 checks failed · 3 networks", the reason, or null. */
+  /** "1 of 4 checks failed · 3 networks", the reason, both when nothing is decided, or null. */
   detail: string | null;
 }
 
@@ -144,7 +144,11 @@ export function networksWords(
 export const saysFailed = (line: string | null | undefined): line is string =>
   !!line?.includes(' failed · ');
 
-/** Each checked country's line, worded for the address panel and the table. */
+/**
+ * Each checked country's line, worded for the address panel and the table. The
+ * counts stand for the reason once a country is decided. While it is not
+ * ("Not known"), they can all have passed, so the line also says why.
+ */
 export function seenRows(
   lines: ReadonlyArray<{
     words: CountryLineWords;
@@ -154,11 +158,16 @@ export function seenRows(
   return lines.map(({ words, round }) => {
     const tone = toneOfCountry(words.tone);
     const label = words.label === 'Works' ? 'Reachable' : words.label;
+    const counts = networksWords(round);
+    const undecided = words.from === null;
     return {
       country: words.country,
       tone,
       label,
-      detail: networksWords(round) ?? words.reason,
+      detail:
+        counts && undecided && words.reason
+          ? `${counts}. ${words.reason}`
+          : (counts ?? words.reason),
     };
   });
 }
