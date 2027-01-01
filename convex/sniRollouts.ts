@@ -42,6 +42,7 @@ import { writeAuditLog } from './lib/audit';
 import { bumpEpochAndRefresh } from './lib/edges/relayGuards';
 import { AUTO_FIRST_DELAY_MS } from './lib/edges/sni/autoTest';
 import { planAllowlist } from './lib/edges/sni/family';
+import { guardBatches } from './lib/edges/sni/router';
 import { countryMarks } from './sniFamilies';
 import { clearDisplaced } from './sniPreferences';
 import { allowlistOf, displacedOn } from './lib/edges/sni/allowlist';
@@ -472,19 +473,24 @@ export const start = internalAction({
 export const refreshGuards = internalAction({
   args: { bindingIds: v.array(v.id('sniInboundBindings')) },
   handler: async (ctx, { bindingIds }): Promise<null> => {
-    try {
-      await push(ctx, bindingIds, true);
-      return null;
-    } catch (err) {
-      if (bindingIds.length < 2) throw err;
-    }
     let refused: unknown;
-    for (const id of bindingIds)
+    for (const batch of guardBatches(bindingIds)) {
       try {
-        await push(ctx, [id], true);
+        await push(ctx, batch, true);
+        continue;
       } catch (err) {
-        refused = err;
+        if (batch.length < 2) {
+          refused = err;
+          continue;
+        }
       }
+      for (const id of batch)
+        try {
+          await push(ctx, [id], true);
+        } catch (err) {
+          refused = err;
+        }
+    }
     if (refused) throw refused;
     return null;
   },

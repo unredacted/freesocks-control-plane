@@ -3912,8 +3912,8 @@ So, whether or not the names changed (`guardOwed`, `guardDue` in `lib/edges/sni/
   the guard exists for;
 - an address that left is no reason to write. The next write drops it.
 
-Every router of the profile that lacks an address goes into **one** write, so the nodes
-restart once (`sniRollouts.refreshGuards`; each binding still gets its own rollout row, all
+Every router of the profile that lacks an address goes into **one** write (16 routers at
+most, the operation limit of a write), so the nodes restart once (`sniRollouts.refreshGuards`; each binding still gets its own rollout row, all
 with the same op). When that write is refused, each router is tried alone, so one whose own
 origin is busy holds no other back.
 
