@@ -32,6 +32,7 @@
   import { suggestedApps } from '../lib/suggestedApps';
   import { detectClientPlatform } from '../lib/platform';
   import { membershipTier, tierLimits, deviceLimitsShown, type TierLimits } from '../lib/tiers';
+  import { tierSentence } from '../lib/tierCopy';
   import { t, getLocale, type MessageKey } from '../lib/i18n/index.svelte';
   import { goToSection, homeFaq, THREAT_MODEL_ID } from '../lib/homeSections.svelte';
   import { router } from '../stores/router.svelte';
@@ -617,7 +618,9 @@
         <h2 class={H2}>{t('home.membership.title')}</h2>
         <p class="mt-4 text-body">
           {t('home.membership.lead')}
-          {memberTier?.description ?? t('home.membership.descriptionFallback')}
+          {memberTier?.description
+            ? tierSentence(memberTier.description)
+            : t('home.membership.descriptionFallback')}
           {t('home.membership.payNote')}
         </p>
       </div>

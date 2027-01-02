@@ -16,3 +16,10 @@ export function tierText(stored: string): string {
   const key = KEYS.get(stored.trim());
   return key ? t(key) : stored;
 }
+
+/** The same text inside a paragraph: plan descriptions are stored without a full stop. */
+export function tierSentence(stored: string): string {
+  const text = tierText(stored).trim();
+  if (/[.!?\u2026\u3002\uff01\uff1f\u061f]$/.test(text)) return text;
+  return text + (/\p{sc=Han}$/u.test(text) ? '\u3002' : '.');
+}

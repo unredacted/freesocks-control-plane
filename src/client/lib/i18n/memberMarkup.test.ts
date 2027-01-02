@@ -56,6 +56,28 @@ function typedIn(source: string): string[] {
   return found;
 }
 
+/** A plan's stored name or description shown without `lib/tierCopy.ts` stays English. */
+function untranslatedPlanText(source: string): string[] {
+  const found: string[] = [];
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node || typeof node !== 'object') return;
+    const n = node as Node & { start: number; end: number };
+    if (n.type === 'ExpressionTag') {
+      const shown = source.slice(n.start, n.end);
+      if (
+        /tier\??\.(name|description)\b|\btierName\b/i.test(shown) &&
+        !/\btier(Text|Sentence)\(/.test(shown)
+      )
+        found.push(shown);
+      return;
+    }
+    for (const [k, v] of Object.entries(n)) if (k !== 'parent') visit(v);
+  };
+  visit(parse(source, { modern: true }).fragment);
+  return found;
+}
+
 test('the scan sees text typed into a component', () => {
   expect(typedIn('<p>Hello there</p>')).toEqual(['Hello there']);
   expect(typedIn('<input placeholder="Search coins" class="mt-2" />')).toHaveLength(1);
@@ -67,4 +89,13 @@ test('no member page has words typed into it', () => {
   expect(FILES.length).toBeGreaterThan(50);
   const found = FILES.flatMap((f) => typedIn(readFileSync(f, 'utf8')).map((w) => `${f}: ${w}`));
   expect(found, 'move these to messages/*.json').toEqual([]);
+});
+
+test('every plan name and description a member sees is translated', () => {
+  expect(untranslatedPlanText("<p>{memberTier?.description ?? t('x')}</p>")).toHaveLength(1);
+  expect(untranslatedPlanText('<p>{tierText(tier.name)}</p>')).toEqual([]);
+  const found = FILES.flatMap((f) =>
+    untranslatedPlanText(readFileSync(f, 'utf8')).map((w) => `${f}: ${w}`),
+  );
+  expect(found, 'show it through tierText() or tierSentence()').toEqual([]);
 });
