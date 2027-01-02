@@ -10,6 +10,7 @@
    */
   import { Button } from '@client/components/ui/button';
   import { t, normalizeDigits, type MessageKey } from '../lib/i18n/index.svelte';
+  import { tierText } from '../lib/tierCopy';
   import { apiClient } from '../lib/api';
   import { RedeemCodeRequest, RedeemCodeResponse } from '../../shared/contracts/membershipCodes';
   import { queryKeys } from '../lib/queries';
@@ -51,11 +52,11 @@
       void qc.invalidateQueries({ queryKey: queryKeys.account });
       void qc.invalidateQueries({ queryKey: queryKeys.me });
       liveMessage = t('account.redeemSuccess', {
-        tier: result.tierName,
+        tier: tierText(result.tierName),
         days: result.durationDays,
       });
       toast.success(
-        t('account.redeemSuccess', { tier: result.tierName, days: result.durationDays }),
+        t('account.redeemSuccess', { tier: tierText(result.tierName), days: result.durationDays }),
       );
       onRedeemed?.({ tierName: result.tierName, durationDays: result.durationDays });
     },

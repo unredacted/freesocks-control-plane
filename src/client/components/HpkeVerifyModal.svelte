@@ -2,6 +2,7 @@
   import { Button } from '@client/components/ui/button';
   import * as Dialog from '@client/components/ui/dialog';
   import { t } from '../lib/i18n/index.svelte';
+  import { formatDateTime } from '../lib/i18n/format';
   import { hpkeSession, ensureAttestationChecked } from '../lib/hpke-status.svelte';
   import { router } from '../stores/router.svelte';
   import { configQuery } from '../lib/queries';
@@ -83,7 +84,7 @@
     }
   }
 
-  const fmtExpiry = (ms?: number | null) => (ms ? new Date(ms).toLocaleString() : '');
+  const fmtExpiry = (ms?: number | null) => (ms ? formatDateTime(ms) : '');
 
   let rows = $derived([
     { label: t('hpke.fpHpke'), value: fps.hpke },

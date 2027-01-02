@@ -3,12 +3,12 @@
  *
  *  - Messages live in `messages/{locale}.json` (inlang message-format) - the
  *    source of truth. The Vite plugin (and `bun run i18n:compile`) compiles them
- *    to tree-shaken JS in `src/lib/paraglide`; `bun run i18n:translate`
- *    machine-fills the non-base locales so they no longer need hand-editing.
+ *    to tree-shaken JS in `src/lib/paraglide`.
  *  - `locale` is $state; `t(key, params?)` reads it and passes it EXPLICITLY to
  *    the Paraglide message fn, so any template calling t() re-renders on a locale
  *    change with NO page reload (Paraglide's own getLocale/strategy is unused).
- *  - Missing translations fall back to the base locale (Paraglide aliases them).
+ *  - Every message is written in every locale (translations.test.ts). Paraglide
+ *    would show the English for a missing one.
  *  - setLocale persists to localStorage + sets <html lang/dir> (RTL for fa/ar).
  *
  * `t()` keeps its original `(MessageKey, params)` signature, so every existing

@@ -4,6 +4,7 @@
   import InfinityIcon from '@lucide/svelte/icons/infinity';
   import { resolveTierFeatureIcon } from '../lib/tierFeatureIcons';
   import { tierFeatureText } from '../lib/tierFeatureCopy';
+  import { tierText } from '../lib/tierCopy';
   import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
   import { configQuery } from '../lib/queries';
@@ -115,9 +116,9 @@
 
           <div class="space-y-4 p-5 {spotlight ? '' : 'pt-8'}">
             <div class="space-y-1">
-              <h3 class="font-display text-lg font-semibold">{tier.name}</h3>
+              <h3 class="font-display text-lg font-semibold">{tierText(tier.name)}</h3>
               {#if tier.description}
-                <p class="text-sm text-muted-foreground">{tier.description}</p>
+                <p class="text-sm text-muted-foreground">{tierText(tier.description)}</p>
               {/if}
             </div>
 

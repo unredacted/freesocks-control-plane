@@ -115,7 +115,9 @@
     "signIn": "Sign in",
     "account": "My account",
     "menu": "Menu",
-    "home": "FreeSocks home"
+    "home": "FreeSocks home",
+    "darkTheme": "Switch to dark theme",
+    "lightTheme": "Switch to light theme"
   },
   "captcha": {
     "initial": "I'm human",
@@ -524,6 +526,12 @@
       "alternateLocations": "Alternate locations",
       "mirrors": "Mirror links if the main one is blocked",
       "supportsFree": "Helps keep free accounts running"
+    },
+    "builtIn": {
+      "freeName": "Free",
+      "freeBody": "Anonymous, captcha-gated access for users in censored regions",
+      "memberName": "FreeSocks Membership",
+      "memberBody": "Unlimited bandwidth and devices for FreeSocks supporters"
     }
   },
   "impact": {
@@ -618,7 +626,8 @@
     "notFound": "Not found",
     "goHome": "Go home",
     "adminLoadFailedTitle": "Couldn't load the admin console",
-    "adminLoadFailedBody": "The network request for this section failed. Reload to retry."
+    "adminLoadFailedBody": "The network request for this section failed. Reload to retry.",
+    "notifications": "Notifications"
   },
   "footer": {
     "operatedPrefix": "Operated by",
@@ -764,7 +773,13 @@
     "locationSwitchMembership": "Changing your location is part of membership.",
     "locationUnavailable": "That location cannot take your key right now. Please try again later.",
     "locationSame": "Your key is already in that location.",
-    "accountDeletePaid": "This account has a paid membership. Reload the page and try again."
+    "accountDeletePaid": "This account has a paid membership. Reload the page and try again.",
+    "networkUnknown": "We couldn't read your network address. Try again later, or contact support.",
+    "signInAgain": "Sign in again to do this.",
+    "alreadySignedIn": "You are already signed in. Sign out before creating another account.",
+    "noBetterLocation": "There is no better location for this key right now.",
+    "freeCapReached": "An account was already created from this network today. Sign in with your account number instead.",
+    "countryDayLimit": "You can change your country a few times a day. Try again later."
   },
   "setup": {
     "title": "Set up your VPN app",

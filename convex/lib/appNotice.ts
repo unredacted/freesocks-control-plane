@@ -23,8 +23,7 @@
  * fails closed and nothing leaves the device. The one group holding them is
  * what all traffic routes to (`MATCH`, `route.final`), never DIRECT.
  *
- * The words are English only: an app's fetch carries no language, and member
- * copy is never machine-translated (translation-review/README.md).
+ * The words are English only: an app's fetch carries no language.
  */
 import YAML from 'yaml';
 import { v } from 'convex/values';

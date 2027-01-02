@@ -1058,9 +1058,9 @@ Two limits. With no session read, anyone can send a false answer, so the totals
 are a hint and a sudden jump deserves suspicion. And the database keeps its own
 change history for two days by default (`DOCUMENT_RETENTION_DELAY`), which shows when a total went up, though not who raised it.
 
-The card shows only in languages listed in `RETURN_QUESTION_LOCALES`. A language
-joins the list once a native speaker has written all of its text; a test fails a
-listed language with a gap.
+The card shows only in languages listed in `RETURN_QUESTION_LOCALES`. Adding
+one starts counting answers given in that language; a test fails a listed
+language with a gap in its text.
 
 ## 8. Edges: reachability probes and report attribution
 

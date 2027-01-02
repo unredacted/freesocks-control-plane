@@ -278,8 +278,8 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   answers, once per browser in 90 days. Who is asked is decided in the browser
   (`src/client/lib/returnQuestion.ts`); `POST /api/v1/return-question` is anonymous and always
   sealed; only weekly totals are kept (`returnAnswers`, 12 months). Switch and results: Admin →
-  Telemetry. English only until a native speaker writes a language's text and it joins
-  `RETURN_QUESTION_LOCALES`. `docs/privacy.md` §7c.
+  Telemetry. Shown on the English site only: a language
+  starts being counted when it joins `RETURN_QUESTION_LOCALES`. `docs/privacy.md` §7c.
 
 ### 1.5 Proxy backends (`convex/backends.ts` + `convex/lib/backends/*`)
 
@@ -585,16 +585,17 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   `messages/en.json` is the authoritative source, compiled to typed messages
   (`bun run i18n:keys` + `i18n:compile`); `t()` is a thin shim over the compiled `m` (the old
   hand-rolled TS catalogs are gone). Locales en/fa/ar/ru/zh, RTL via `<html dir>`, persisted
-  language switcher, Persian/Arabic-Indic digit normalization. **Translations are human-only
-  (policy, 2026-07-15):** the Google-backed `i18n:translate` machine-translate script was
-  removed — no third-party services in the translation pipeline (the existing first-pass
-  locale fills predate the policy and are being replaced by the native review). New strings
-  ship English-fallback in fa/ar/ru/zh until a native reviewer fills them via the review
-  packets. Critical journey strings done. `bun run i18n:review`
-  (`scripts/i18n-review-packet.ts`) generates the per-locale native-review packets in
-  `translation-review/*.md` (English-vs-current tables per namespace, missing keys flagged,
-  ICU plurals per variant, reviewer instructions); the human review pass is in progress.
-  **Live (English authoritative; other locales first-pass MT pending native review).**
+  language switcher, Persian/Arabic-Indic digit normalization. **No English on a page shown in
+  another language:** a text is written in all five languages in the change that adds or rewords
+  it, with no translation service in the build. `messages/translated.lock.json` records which
+  English each translation was written for (`scripts/i18n-lock.ts`, `bun run i18n:stamp`).
+  `translations.test.ts` fails on a missing or outdated translation, an English word left in one,
+  or a lost placeholder; `memberMarkup.test.ts` fails on words typed straight into a member page.
+  A server error with no translated text shows the general message outside English
+  (`src/client/lib/errors.ts`). Text an admin types (the site banner, plan features, connection
+  mode names, app descriptions) shows as typed in every language. `bun run i18n:review`
+  (`scripts/i18n-review-packet.ts`) writes side-by-side sheets to `translation-review/*.md` for
+  people who want to correct a translation. **Live.**
 - **S3 subscription mirrors** (`convex/storage.ts` V8 actions + `convex/mirrorProviders.ts`):
   the censorship-resistance hedge, **opt-in + lazy**. Providers are a DB pool (`mirrorProviders`,
   admin CMS → "Storage mirrors", country-tiered, no env flag — replaced `S3_MIRRORS_ENABLED`/
@@ -775,7 +776,6 @@ the companion docs. Sizes: S/M/L.
 | Item                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Size | Where it's tracked                       |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------- |
 | **Self-service billing**: the crypto rails (NOWPayments, **BTCPay** — self-hosted Bitcoin/Lightning) are **Live**; **Stripe + PayPal** are implemented, wired, unit-tested, and **sandbox-dry-run-verified** (2026-07 operator pass) — enabling them is now just the admin toggle. Remaining is the non-code launch checklist: NOWPayments US-nonprofit ToS confirmation + opening the USDC→Coinbase/Kraken→ACH off-ramp account (the runbook itself is documented in `docs/billing.md`). Admin → Billing flags enabled-but-misconfigured rails (readiness) and has a **live per-processor credential probe** (`POST /api/v1/admin/billing/test-connection` — shipped 2026-07-18).                                                        | M    | `docs/billing.md`, this file (§1.6/§1.7) |
-| **Native-speaker translation review** + extracting remaining marketing copy into i18n keys (the non-English locales are a first-pass MT; the critical journey strings are done). All 4 locales are at 0/768 missing keys (2026-07-18); what remains is a native-quality pass over the MT text itself (review packets in `translation-review/`).                                                                                                                                                                                                                                                                                                                                                                                           | M    | this file (§1.7)                         |
 | ~~**`POP_REQUIRED` flip** + **PoP `sid`-binding**~~ — **both DONE**: the flip is live on beta (2026-07-13), and sid-binding shipped 2026-06-28 as the public per-session token (`sessions.popSessionToken`, folded into the canonical PoP message — see `convex/lib/pop.ts` + the threat model). Kept here one release as a tombstone since earlier notes listed them open.                                                                                                                                                                                                                                                                                                                                                               | —    | `docs/threat-model-cdn-blinding.md`      |
 | **Paid cross-backend switch — portal tier model**: the linkage MECHANISM shipped (`tiers.peerTierId` + `tiers.getPeerTier`; `account.switchBackend` 409s only when NO peer tier is linked, with an actionable message). What remains is the linked-tier model design once a billing portal exists, and actually linking paid peers in the CMS.                                                                                                                                                                                                                                                                                                                                                                                            | M    | `convex/account.ts`                      |
 | **Outline WSS `accessUrl` / `ssconf://` contract** (latent): needs the FreeSocks Outline fork's real WSS create-key response shape before any WSS server is routed to.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | M    | `docs/outline-setup.md`                  |

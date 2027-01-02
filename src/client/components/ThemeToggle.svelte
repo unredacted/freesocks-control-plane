@@ -3,6 +3,7 @@
   import { mode, setMode } from 'mode-watcher';
   import Sun from '@lucide/svelte/icons/sun';
   import Moon from '@lucide/svelte/icons/moon';
+  import { t } from '../lib/i18n/index.svelte';
 
   /**
    * Two-state light ↔ dark toggle. We DELIBERATELY skip the standard shadcn
@@ -36,7 +37,7 @@
     setMode(effective === 'light' ? 'dark' : 'light');
   }
 
-  let label = $derived(effective === 'light' ? 'Switch to dark theme' : 'Switch to light theme');
+  let label = $derived(effective === 'light' ? t('nav.darkTheme') : t('nav.lightTheme'));
 </script>
 
 <Button

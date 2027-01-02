@@ -108,8 +108,7 @@ const CONVEX_SITE = process.env.VITE_CONVEX_SITE_URL ?? 'http://127.0.0.1:3211';
 export default defineConfig(() => ({
   plugins: [
     // i18n: compile messages/*.json (inlang message-format) → tree-shaken JS in
-    // src/lib/paraglide on dev + build. The output is gitignored + recompiled;
-    // `bun run i18n:translate` machine-fills the non-base locales.
+    // src/lib/paraglide on dev + build. The output is gitignored + recompiled.
     paraglideVitePlugin({ project: './project.inlang', outdir: './src/lib/paraglide' }),
     svelte(),
     tailwindcss(),

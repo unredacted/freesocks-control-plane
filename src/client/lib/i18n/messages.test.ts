@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
 /**
  * i18n catalog integrity (replaces the old hand-written catalogs.test.ts).
- * Paraglide guarantees locale key-parity at compile + auto-falls-back missing
- * translations to the base locale, so this just guards the contract between the
+ * Paraglide shows the English for a missing translation (translations.test.ts
+ * fails on one), so this just guards the contract between the
  * base catalog (messages/en.json) and the compiled output: every key resolves to
  * a callable message returning a non-empty string, and the dynamic `t()`-style
  * lookup by the original dotted id works (the shim relies on it).
@@ -91,7 +91,9 @@ describe('paraglide messages', () => {
         expect(out, `"${key}" for ${count} in ${locale}`).not.toBe(key);
         // Russian uses its singular form for 21, 31 and so on, so that form
         // can't have a typed-in "1".
-        if (count > 1) expect(out, `"${key}" for ${count} in ${locale}`).toContain(String(count));
+        // Arabic has a word form that means exactly two.
+        if (count > (locale === 'ar' ? 2 : 1))
+          expect(out, `"${key}" for ${count} in ${locale}`).toContain(String(count));
       }
     }
   });

@@ -12,6 +12,7 @@
   import { passkeysQuery, queryKeys } from '../lib/queries';
   import { t } from '../lib/i18n/index.svelte';
   import { formatDate } from '../lib/i18n/format';
+  import { apiErrorMessage } from '../lib/errors';
   import { enrollPasskey, passkeysSupported, PasskeyCancelledError } from '../lib/memberPasskey';
 
   /**
@@ -49,7 +50,7 @@
       // A dismissed browser prompt isn't an error worth a toast.
       if (err instanceof PasskeyCancelledError) return;
       toast.error(t('passkey.addFailed'), {
-        description: err instanceof Error ? err.message : String(err),
+        description: apiErrorMessage(err),
       });
     },
   }));
@@ -64,7 +65,7 @@
     },
     onError: (err) =>
       toast.error(t('passkey.removeFailed'), {
-        description: err instanceof Error ? err.message : String(err),
+        description: apiErrorMessage(err),
       }),
   }));
 
