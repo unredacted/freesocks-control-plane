@@ -13,7 +13,7 @@
         "@fontsource/atkinson-hyperlegible-mono": "^5.3.1",
         "@fontsource/atkinson-hyperlegible-next": "^5.3.1",
         "@fontsource/inter": "^5.3.2",
-        "@fontsource/schibsted-grotesk": "^5.3.1",
+        "@fontsource/schibsted-grotesk": "^6.0.0",
         "@fontsource/vazirmatn": "^5.3.1",
         "@hpke/chacha20poly1305": "^1.8.1",
         "@hpke/core": "^1.10.1",
@@ -263,7 +263,7 @@
 
     "@fontsource/inter": ["@fontsource/inter@5.3.2", "", {}, "sha512-I+pXQo1WKffhFiryhbijhnUhoTYAy5WXaAXrRWe7VzMFEKUyQEnSrbNB3IogsYpw1rD0RUNm5SzrV5CCuBMQ7w=="],
 
-    "@fontsource/schibsted-grotesk": ["@fontsource/schibsted-grotesk@5.3.1", "", {}, "sha512-YrQIiSMt6wiMdAnYQo/rQaYHH/M7iVbM/or4V52pIVX4Ee+0gEUCEQH0ypVcr6mbzeBa9cDVuXFu4N2vJwpfJw=="],
+    "@fontsource/schibsted-grotesk": ["@fontsource/schibsted-grotesk@6.0.0", "", {}, "sha512-6C0NIxhXmb8bsFETK4REkqKSOteNIgTINyznCq8oi3WsPcPGpAWJLHXj4GvbEUpsxVRQV1mX2M3N1BKhWK7CTA=="],
 
     "@fontsource/vazirmatn": ["@fontsource/vazirmatn@5.3.1", "", {}, "sha512-FLDgsKsNRbybRT36LLUfHra3EOWqMM5ZFhnjEdZSmWmXtGq6k/ZtHqUhxQHu2ZajjSiQK9x/XGmtmk45dDkHqA=="],
 
