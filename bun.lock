@@ -14,7 +14,7 @@
         "@fontsource/atkinson-hyperlegible-next": "^5.3.1",
         "@fontsource/inter": "^5.3.2",
         "@fontsource/schibsted-grotesk": "^5.3.1",
-        "@fontsource/vazirmatn": "^5.3.1",
+        "@fontsource/vazirmatn": "^6.0.0",
         "@hpke/chacha20poly1305": "^1.8.1",
         "@hpke/core": "^1.10.1",
         "@hpke/hybridkem-x-wing": "^0.7.1",
@@ -265,7 +265,7 @@
 
     "@fontsource/schibsted-grotesk": ["@fontsource/schibsted-grotesk@5.3.1", "", {}, "sha512-YrQIiSMt6wiMdAnYQo/rQaYHH/M7iVbM/or4V52pIVX4Ee+0gEUCEQH0ypVcr6mbzeBa9cDVuXFu4N2vJwpfJw=="],
 
-    "@fontsource/vazirmatn": ["@fontsource/vazirmatn@5.3.1", "", {}, "sha512-FLDgsKsNRbybRT36LLUfHra3EOWqMM5ZFhnjEdZSmWmXtGq6k/ZtHqUhxQHu2ZajjSiQK9x/XGmtmk45dDkHqA=="],
+    "@fontsource/vazirmatn": ["@fontsource/vazirmatn@6.0.0", "", {}, "sha512-5ySxFzAEo+8t9xdwiP/U4uIw43fkmHdR/9e9qTs/xaSwKxPX90Blw/Yh3OUWQ4K/aZ7M3wYDvtCfDCoZkaVWVA=="],
 
     "@hexagon/base64": ["@hexagon/base64@1.1.28", "", {}, "sha512-lhqDEAvWixy3bZ+UOYbPwUbBkwBq5C1LAJ/xPC8Oi+lL54oyakv/npbA0aU2hgCsx/1NUd4IBvV03+aUBWxerw=="],
 
